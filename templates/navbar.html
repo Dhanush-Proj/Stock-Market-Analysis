@@ -103,4 +103,25 @@
     sidebar.classList.toggle('-translate-x-full', !shouldOpen);
     backdrop.classList.toggle('hidden', !shouldOpen);
   };
+
+  {% if request.user.is_authenticated %}
+    (function () {
+      async function pollGlobalAlerts() {
+        if (document.hidden) return;
+        try {
+          const res = await fetch('/api/alerts/check/', { cache: 'no-store' });
+          if (!res.ok) return;
+          const data = await res.json();
+          if (Array.isArray(data.triggered) && typeof window.showToast === 'function') {
+            data.triggered.forEach(item => {
+              window.showToast(`Price Alert: ${item.message}`, 'success');
+            });
+          }
+        } catch (err) {
+          console.error('Alert poll error:', err);
+        }
+      }
+      setInterval(pollGlobalAlerts, 20000);
+    })();
+  {% endif %}
 </script>

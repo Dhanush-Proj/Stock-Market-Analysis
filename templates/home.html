@@ -5,6 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  {% include "theme.html" %}
   <title>Home - Followed Companies &amp; Gain/Loss</title>
 </head>
 
@@ -45,27 +46,30 @@
         <!-- Summary KPI Cards -->
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
           <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
-            <p class="text-xs sm:text-sm font-medium text-slate-500">Total Gain / Loss</p>
+            <p class="text-xs sm:text-sm font-medium text-slate-500">Total Gain / Loss ({{ currency_code|default:'USD' }})</p>
             <p id="kpi-total-gain-loss" class="text-lg sm:text-2xl font-bold mt-1 sm:mt-2 {% if summary.total_gain_loss >= 0 %}text-emerald-600{% else %}text-rose-600{% endif %}">
-              {% if summary.total_gain_loss >= 0 %}+{% endif %}${{ summary.total_gain_loss|floatformat:2 }}
+              {% if summary.total_gain_loss >= 0 %}+{% endif %}{{ currency_symbol|default:'$' }}{{ summary.total_gain_loss|floatformat:2 }}
             </p>
             <p id="kpi-total-gain-loss-pct" class="text-[11px] sm:text-xs font-semibold mt-1 {% if summary.total_gain_loss_pct >= 0 %}text-emerald-600{% else %}text-rose-600{% endif %}">
-              {% if summary.total_gain_loss_pct >= 0 %}+{% endif %}{{ summary.total_gain_loss_pct|floatformat:2 }}% overall
+              {% if summary.total_gain_loss_pct >= 0 %}+{% endif %}{{ summary.total_gain_loss_pct|floatformat:2 }}% unrealized
+            </p>
+            <p id="kpi-realized-pnl" class="text-[11px] text-slate-400 mt-0.5">
+              Realized: {% if summary.realized_pnl >= 0 %}+{% endif %}{{ currency_symbol|default:'$' }}{{ summary.realized_pnl|floatformat:2 }}
             </p>
           </div>
 
           <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
-            <p class="text-xs sm:text-sm font-medium text-slate-500">Current Value</p>
+            <p class="text-xs sm:text-sm font-medium text-slate-500">Current Value ({{ currency_code|default:'USD' }})</p>
             <p id="kpi-total-current" class="text-lg sm:text-2xl font-bold mt-1 sm:mt-2 text-slate-900">
-              ${{ summary.total_current_value|floatformat:2 }}
+              {{ currency_symbol|default:'$' }}{{ summary.total_current_value|floatformat:2 }}
             </p>
             <p class="text-[11px] sm:text-xs text-slate-400 mt-1">Live valuation</p>
           </div>
 
           <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
-            <p class="text-xs sm:text-sm font-medium text-slate-500">Entry Cost</p>
+            <p class="text-xs sm:text-sm font-medium text-slate-500">Entry Cost ({{ currency_code|default:'USD' }})</p>
             <p id="kpi-total-invested" class="text-lg sm:text-2xl font-bold mt-1 sm:mt-2 text-slate-900">
-              ${{ summary.total_invested|floatformat:2 }}
+              {{ currency_symbol|default:'$' }}{{ summary.total_invested|floatformat:2 }}
             </p>
             <p class="text-[11px] sm:text-xs text-slate-400 mt-1">Basis cost</p>
           </div>
@@ -203,11 +207,33 @@
           <div id="followedChartsGrid" class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6"></div>
         </div>
 
+        <!-- Portfolio Allocation Doughnut Chart -->
+        <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 class="text-sm sm:text-base font-semibold text-slate-800">Portfolio Allocation</h2>
+              <p class="text-xs text-slate-500">Share of current portfolio value by followed company</p>
+            </div>
+            <span class="text-xs font-semibold text-slate-500">{{ currency_code|default:'USD' }}</span>
+          </div>
+          <div class="relative h-56 sm:h-64 w-full max-w-xl mx-auto">
+            <canvas id="allocationChart"></canvas>
+          </div>
+        </div>
+
         <!-- Followed Companies Table -->
         <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           <div class="px-4 sm:px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-base font-semibold text-slate-800">Followed Firms Performance</h2>
-            <span class="text-xs text-slate-500">Updates automatically every 5s</span>
+            <div>
+              <h2 class="text-base font-semibold text-slate-800">Followed Firms Performance</h2>
+              <span class="text-xs text-slate-500">Updates automatically</span>
+            </div>
+            <a
+              href="{% url 'export_portfolio_csv' %}"
+              class="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors"
+            >
+              Export Portfolio CSV
+            </a>
           </div>
 
           <!-- Mobile Card View -->
@@ -244,6 +270,8 @@
   <script>
     const csrfToken = "{{ csrf_token }}";
     const dashboardUrl = "{% url 'dashboard' %}";
+    let currencySymbol = "{{ currency_symbol|default:'$'|escapejs }}";
+    let currencyCode = "{{ currency_code|default:'USD'|escapejs }}";
 
     const companiesEl = document.getElementById('followed-companies-data');
     const summaryEl = document.getElementById('followed-summary-data');
@@ -254,6 +282,36 @@
 
     let chartMode = 'price';
     const companyCharts = new Map();
+    const allocationChart = new Chart(document.getElementById('allocationChart').getContext('2d'), {
+      type: 'doughnut',
+      data: {
+        labels: [],
+        datasets: [{
+          data: [],
+          backgroundColor: [],
+          borderWidth: 2,
+          borderColor: 'rgba(255,255,255,0.6)',
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: '62%',
+        plugins: {
+          legend: { position: 'right' },
+          tooltip: {
+            callbacks: {
+              label: (ctx) => {
+                const total = ctx.dataset.data.reduce((a, b) => a + Number(b || 0), 0);
+                const val = Number(ctx.raw || 0);
+                const pct = total > 0 ? ((val / total) * 100).toFixed(1) : '0.0';
+                return `${ctx.label}: ${currencySymbol}${val.toFixed(2)} (${pct}%)`;
+              }
+            }
+          }
+        }
+      }
+    });
     const LINE_PALETTE = [
       { border: 'rgba(37, 99, 235, 1)', bg: 'rgba(37, 99, 235, 0.16)' },
       { border: 'rgba(16, 185, 129, 1)', bg: 'rgba(16, 185, 129, 0.16)' },
@@ -397,18 +455,30 @@
       const totalSign = isTotalUp ? '+' : '-';
 
       const totalGainEl = document.getElementById('kpi-total-gain-loss');
-      totalGainEl.textContent = `${totalSign}$${Math.abs(totalGain).toFixed(2)}`;
+      totalGainEl.textContent = `${totalSign}${currencySymbol}${Math.abs(totalGain).toFixed(2)}`;
       totalGainEl.className = `text-lg sm:text-2xl font-bold mt-1 sm:mt-2 ${isTotalUp ? 'text-emerald-600' : 'text-rose-600'}`;
 
       const totalPctEl = document.getElementById('kpi-total-gain-loss-pct');
-      totalPctEl.textContent = `${isTotalUp ? '+' : ''}${totalGainPct.toFixed(2)}% overall`;
+      totalPctEl.textContent = `${isTotalUp ? '+' : ''}${totalGainPct.toFixed(2)}% unrealized`;
       totalPctEl.className = `text-xs font-semibold mt-1 ${isTotalUp ? 'text-emerald-600' : 'text-rose-600'}`;
 
+      const realized = Number(summary.realized_pnl || 0);
+      const realizedSign = realized >= 0 ? '+' : '-';
+      const realizedEl = document.getElementById('kpi-realized-pnl');
+      if (realizedEl) {
+        realizedEl.textContent = `Realized: ${realizedSign}${currencySymbol}${Math.abs(realized).toFixed(2)}`;
+      }
+
       document.getElementById('kpi-total-current').textContent =
-        `$${Number(summary.total_current_value || 0).toFixed(2)}`;
+        `${currencySymbol}${Number(summary.total_current_value || 0).toFixed(2)}`;
       document.getElementById('kpi-total-invested').textContent =
-        `$${Number(summary.total_invested || 0).toFixed(2)}`;
+        `${currencySymbol}${Number(summary.total_invested || 0).toFixed(2)}`;
       document.getElementById('kpi-count').textContent = summary.count ?? companies.length;
+
+      allocationChart.data.labels = companies.map(c => c.symbol);
+      allocationChart.data.datasets[0].data = companies.map(c => Number(c.current_value || 0));
+      allocationChart.data.datasets[0].backgroundColor = companies.map((_, idx) => LINE_PALETTE[idx % LINE_PALETTE.length].border);
+      allocationChart.update('none');
 
       const tbody = document.getElementById('followedTableBody');
       const mobileList = document.getElementById('followedMobileList');
@@ -464,7 +534,7 @@
                       <span class="text-sm font-bold text-slate-900">${escapeHtml(c.symbol)}</span>
                       <span class="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">${escapeHtml(market)}</span>
                     </div>
-                    <p class="text-[11px] text-slate-500 truncate">${escapeHtml(c.company_name)} · $${Number(c.current_price).toFixed(2)}</p>
+                    <p class="text-[11px] text-slate-500 truncate">${escapeHtml(c.company_name)} · ${currencySymbol}${Number(c.current_price).toFixed(2)}</p>
                   </div>
                 </div>
                 <span class="px-2 py-0.5 rounded-full border text-[11px] font-bold shrink-0 ${sigClasses}" title="${escapeHtml(sig.reason)}">
@@ -504,11 +574,11 @@
                 <div class="min-w-0">
                   <div class="flex items-center gap-1.5">
                     <span class="text-sm font-bold text-slate-900">${escapeHtml(c.symbol)}</span>
-                    <span class="text-xs font-semibold text-slate-700">$${Number(c.current_price).toFixed(2)}</span>
+                    <span class="text-xs font-semibold text-slate-700">${currencySymbol}${Number(c.current_price).toFixed(2)}</span>
                   </div>
                   <p class="text-xs text-slate-500 truncate">${escapeHtml(c.company_name)}</p>
                   <span class="inline-block mt-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold ${badgeClass}">
-                    ${sign}$${Math.abs(Number(c.gain_loss)).toFixed(2)} (${pctSign}${Number(c.gain_loss_pct).toFixed(2)}%)
+                    ${sign}${currencySymbol}${Math.abs(Number(c.gain_loss)).toFixed(2)} (${pctSign}${Number(c.gain_loss_pct).toFixed(2)}%)
                   </span>
                 </div>
               </div>
@@ -554,9 +624,9 @@
                   <p class="text-sm font-semibold text-slate-800 truncate mt-1">${escapeHtml(c.company_name)}</p>
                 </div>
                 <div class="text-right shrink-0">
-                  <p class="text-base font-bold text-slate-900">$${Number(c.current_price).toFixed(2)}</p>
+                  <p class="text-base font-bold text-slate-900">${currencySymbol}${Number(c.current_price).toFixed(2)}</p>
                   <span class="inline-block px-2 py-0.5 rounded text-xs font-semibold ${badgeClass}">
-                    ${sign}$${Math.abs(Number(c.gain_loss)).toFixed(2)} (${pctSign}${Number(c.gain_loss_pct).toFixed(2)}%)
+                    ${sign}${currencySymbol}${Math.abs(Number(c.gain_loss)).toFixed(2)} (${pctSign}${Number(c.gain_loss_pct).toFixed(2)}%)
                   </span>
                 </div>
               </div>
@@ -591,12 +661,12 @@
                 </div>
               </td>
               <td class="px-6 py-3.5 text-right text-slate-700">${Number(c.shares)}</td>
-              <td class="px-6 py-3.5 text-right text-slate-600">$${Number(c.entry_price).toFixed(2)}</td>
-              <td class="px-6 py-3.5 text-right font-semibold text-slate-900">$${Number(c.current_price).toFixed(2)}</td>
-              <td class="px-6 py-3.5 text-right text-slate-700">$${Number(c.current_value).toFixed(2)}</td>
+              <td class="px-6 py-3.5 text-right text-slate-600">${currencySymbol}${Number(c.entry_price).toFixed(2)}</td>
+              <td class="px-6 py-3.5 text-right font-semibold text-slate-900">${currencySymbol}${Number(c.current_price).toFixed(2)}</td>
+              <td class="px-6 py-3.5 text-right text-slate-700">${currencySymbol}${Number(c.current_value).toFixed(2)}</td>
               <td class="px-6 py-3.5 text-right">
                 <span class="inline-block px-2 py-0.5 rounded text-xs font-semibold ${badgeClass}">
-                  ${sign}$${Math.abs(Number(c.gain_loss)).toFixed(2)} (${pctSign}${Number(c.gain_loss_pct).toFixed(2)}%)
+                  ${sign}${currencySymbol}${Math.abs(Number(c.gain_loss)).toFixed(2)} (${pctSign}${Number(c.gain_loss_pct).toFixed(2)}%)
                 </span>
               </td>
               <td class="px-6 py-3.5 text-center">
@@ -686,9 +756,9 @@
                     <p class="chart-follow-time text-[11px] text-slate-400 mt-0.5">${escapeHtml(followText)}</p>
                   </div>
                   <div class="text-right shrink-0">
-                    <span class="chart-live-price text-sm font-bold text-slate-900">$${Number(c.current_price).toFixed(2)}</span>
+                    <span class="chart-live-price text-sm font-bold text-slate-900">${currencySymbol}${Number(c.current_price).toFixed(2)}</span>
                     <span class="chart-gain-badge ml-1.5 inline-block px-2 py-0.5 rounded-full border text-[11px] font-semibold ${badgeClass}">
-                      ${sign}$${Math.abs(Number(c.gain_loss)).toFixed(2)} (${pctSign}${Number(c.gain_loss_pct).toFixed(2)}%)
+                      ${sign}${currencySymbol}${Math.abs(Number(c.gain_loss)).toFixed(2)} (${pctSign}${Number(c.gain_loss_pct).toFixed(2)}%)
                     </span>
                   </div>
                 </div>
@@ -704,7 +774,7 @@
                 data: {
                   labels: timeLabels,
                   datasets: [{
-                    label: `${c.symbol} ${chartMode === 'price' ? 'Price (USD)' : 'Gain / Loss (USD)'}`,
+                    label: `${c.symbol} ${chartMode === 'price' ? `Price (${currencyCode})` : `Gain / Loss (${currencyCode})`}`,
                     data: values,
                     metaPoints: series,
                     borderColor: palette.border,
@@ -727,7 +797,7 @@
                           if (!pt) return '';
                           const gl = Number(pt.gain_loss ?? 0);
                           const glSign = gl >= 0 ? '+' : '-';
-                          return `Price: $${Number(pt.price).toFixed(2)} | Gain/Loss: ${glSign}$${Math.abs(gl).toFixed(2)}`;
+                          return `Price: ${currencySymbol}${Number(pt.price).toFixed(2)} | Gain/Loss: ${glSign}${currencySymbol}${Math.abs(gl).toFixed(2)}`;
                         }
                       }
                     }
@@ -741,7 +811,7 @@
                       beginAtZero: chartMode === 'gain_loss',
                       title: {
                         display: true,
-                        text: chartMode === 'price' ? 'Price (USD)' : 'Gain / Loss (USD)'
+                        text: chartMode === 'price' ? `Price (${currencyCode})` : `Gain / Loss (${currencyCode})`
                       }
                     }
                   }
@@ -752,20 +822,20 @@
               companyCharts.set(c.symbol, entry);
             } else {
               entry.card.querySelector('.chart-follow-time').textContent = followText;
-              entry.card.querySelector('.chart-live-price').textContent = `$${Number(c.current_price).toFixed(2)}`;
+              entry.card.querySelector('.chart-live-price').textContent = `${currencySymbol}${Number(c.current_price).toFixed(2)}`;
               const badgeEl = entry.card.querySelector('.chart-gain-badge');
               badgeEl.className = `chart-gain-badge ml-1.5 inline-block px-2 py-0.5 rounded-full border text-[11px] font-semibold ${badgeClass}`;
-              badgeEl.textContent = `${sign}$${Math.abs(Number(c.gain_loss)).toFixed(2)} (${pctSign}${Number(c.gain_loss_pct).toFixed(2)}%)`;
+              badgeEl.textContent = `${sign}${currencySymbol}${Math.abs(Number(c.gain_loss)).toFixed(2)} (${pctSign}${Number(c.gain_loss_pct).toFixed(2)}%)`;
 
               entry.chart.data.labels = timeLabels;
-              entry.chart.data.datasets[0].label = `${c.symbol} ${chartMode === 'price' ? 'Price (USD)' : 'Gain / Loss (USD)'}`;
+              entry.chart.data.datasets[0].label = `${c.symbol} ${chartMode === 'price' ? `Price (${currencyCode})` : `Gain / Loss (${currencyCode})`}`;
               entry.chart.data.datasets[0].data = values;
               entry.chart.data.datasets[0].metaPoints = series;
               entry.chart.data.datasets[0].borderColor = palette.border;
               entry.chart.data.datasets[0].backgroundColor = palette.bg;
               entry.chart.options.scales.y.beginAtZero = chartMode === 'gain_loss';
               entry.chart.options.scales.y.title.text =
-                chartMode === 'price' ? 'Price (USD)' : 'Gain / Loss (USD)';
+                chartMode === 'price' ? `Price (${currencyCode})` : `Gain / Loss (${currencyCode})`;
               entry.chart.update('none');
             }
           });
@@ -790,6 +860,8 @@
         if (Array.isArray(data.companies) && data.summary) {
           currentCompanies = data.companies;
           currentSummary = data.summary;
+          if (data.currency_symbol) currencySymbol = data.currency_symbol;
+          if (data.currency_code) currencyCode = data.currency_code;
           if (Array.isArray(data.top_10)) {
             currentTop10 = data.top_10;
           }

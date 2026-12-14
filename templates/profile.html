@@ -5,6 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  {% include "theme.html" %}
   <title>Profile &amp; Settings - Stock Exchange</title>
 </head>
 
@@ -288,6 +289,19 @@
                       {% endfor %}
                     </select>
                   </div>
+                </div>
+
+                <div>
+                  <label for="id_currency" class="block text-xs font-medium text-slate-600 mb-1">Display Currency</label>
+                  <select
+                    name="currency"
+                    id="id_currency"
+                    class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    {% for code, label in currency_choices %}
+                      <option value="{{ code }}" {% if profile.currency == code %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                  </select>
                 </div>
 
                 <label class="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">

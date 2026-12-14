@@ -5,6 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  {% include "theme.html" %}
   <title>Market News - Stock Exchange</title>
 </head>
 
@@ -89,9 +90,13 @@
                   </div>
 
                   <h2 class="text-sm sm:text-base font-semibold text-slate-900 leading-snug">
-                    <a href="{{ article.link }}" target="_blank" rel="noopener noreferrer" class="hover:text-blue-600">
+                    <button
+                      type="button"
+                      data-article-index="{{ forloop.counter0 }}"
+                      class="open-article-btn text-left hover:text-blue-600 cursor-pointer"
+                    >
                       {{ article.title }}
-                    </a>
+                    </button>
                   </h2>
 
                   {% if article.summary %}
@@ -103,9 +108,13 @@
                   <a href="{% url 'dashboard' %}?ticker={{ article.symbol|urlencode }}" class="font-semibold text-slate-600 hover:text-slate-900">
                     Open {{ article.symbol }} Chart
                   </a>
-                  <a href="{{ article.link }}" target="_blank" rel="noopener noreferrer" class="font-semibold text-blue-600 hover:text-blue-800">
-                    Read Article ↗
-                  </a>
+                  <button
+                    type="button"
+                    data-article-index="{{ forloop.counter0 }}"
+                    class="open-article-btn font-semibold text-blue-600 hover:text-blue-800 cursor-pointer"
+                  >
+                    Read Article
+                  </button>
                 </div>
               </article>
             {% endfor %}
@@ -119,6 +128,195 @@
     </div>
   </div>
 
+  <!-- Full Article Reader Modal -->
+  <div
+    id="newsReaderModal"
+    class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="modalArticleTitle"
+  >
+    <div class="bg-white w-full max-w-2xl max-h-[88vh] rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-4">
+        <div class="min-w-0 space-y-1">
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span id="modalArticleSymbol" class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-bold"></span>
+            <span id="modalArticlePublisher" class="font-medium text-slate-500"></span>
+            <span id="modalArticlePublished" class="text-slate-400"></span>
+          </div>
+          <h3 id="modalArticleTitle" class="text-base sm:text-lg font-bold text-slate-900 leading-snug"></h3>
+        </div>
+        <button
+          type="button"
+          id="closeArticleModalBtn"
+          aria-label="Close article modal"
+          class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 shrink-0 cursor-pointer"
+        >
+          <svg class="size-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div id="modalArticleBody" class="p-5 sm:p-6 overflow-y-auto space-y-4 text-sm text-slate-700 leading-relaxed">
+        <img id="modalArticleThumb" src="" alt="" class="hidden w-full max-h-56 object-cover rounded-xl border border-slate-200" />
+        <p id="modalArticleSummary" class="font-medium text-slate-800"></p>
+        <div id="modalArticleContent" class="space-y-3"></div>
+      </div>
+
+      <div class="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-3 text-xs">
+        <a id="modalChartLink" href="{% url 'dashboard' %}" class="font-semibold text-blue-600 hover:text-blue-800">
+          View Stock Chart →
+        </a>
+        <div class="flex items-center gap-3">
+          <a
+            id="modalOriginalLink"
+            href="#"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="text-slate-500 hover:text-slate-800 font-medium"
+          >
+            Source ↗
+          </a>
+          <button
+            type="button"
+            id="closeArticleModalFooterBtn"
+            class="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  {{ articles|json_script:"market-news-articles" }}
+
+  <script>
+    const articlesEl = document.getElementById('market-news-articles');
+    const newsArticles = articlesEl ? JSON.parse(articlesEl.textContent) : [];
+
+    const modal = document.getElementById('newsReaderModal');
+    const modalSymbol = document.getElementById('modalArticleSymbol');
+    const modalPublisher = document.getElementById('modalArticlePublisher');
+    const modalPublished = document.getElementById('modalArticlePublished');
+    const modalTitle = document.getElementById('modalArticleTitle');
+    const modalThumb = document.getElementById('modalArticleThumb');
+    const modalSummary = document.getElementById('modalArticleSummary');
+    const modalContent = document.getElementById('modalArticleContent');
+    const modalChartLink = document.getElementById('modalChartLink');
+    const modalOriginalLink = document.getElementById('modalOriginalLink');
+    const dashboardBaseUrl = "{% url 'dashboard' %}";
+
+    let activeFetchController = null;
+
+    function closeArticleModal() {
+      modal.classList.add('hidden');
+      document.body.classList.remove('overflow-hidden');
+      if (activeFetchController) {
+        activeFetchController.abort();
+        activeFetchController = null;
+      }
+    }
+
+    async function openArticleModal(article) {
+      if (!article) return;
+
+      modalSymbol.textContent = article.symbol || '';
+      modalPublisher.textContent = article.publisher || '';
+      modalPublished.textContent = article.published || '';
+      modalTitle.textContent = article.title || '';
+      modalSummary.textContent = article.summary || '';
+      modalSummary.classList.toggle('hidden', !article.summary);
+
+      if (article.thumbnail) {
+        modalThumb.src = article.thumbnail;
+        modalThumb.alt = article.title || '';
+        modalThumb.classList.remove('hidden');
+      } else {
+        modalThumb.src = '';
+        modalThumb.classList.add('hidden');
+      }
+
+      modalChartLink.href = `${dashboardBaseUrl}?ticker=${encodeURIComponent(article.symbol || 'AAPL')}`;
+      modalOriginalLink.href = article.link || '#';
+      modalOriginalLink.classList.toggle('hidden', !article.link || article.link === '#');
+
+      modalContent.innerHTML = `
+        <div class="space-y-2 py-2 animate-pulse">
+          <div class="h-3 bg-slate-200 rounded w-full"></div>
+          <div class="h-3 bg-slate-200 rounded w-11/12"></div>
+          <div class="h-3 bg-slate-200 rounded w-4/5"></div>
+          <p class="text-xs text-slate-400 pt-1">Loading full article...</p>
+        </div>
+      `;
+
+      modal.classList.remove('hidden');
+      document.body.classList.add('overflow-hidden');
+      document.getElementById('modalArticleBody').scrollTop = 0;
+
+      if (!article.link || article.link === '#') {
+        modalContent.innerHTML = article.summary
+          ? ''
+          : '<p class="text-xs text-slate-400">No additional article text available.</p>';
+        return;
+      }
+
+      if (activeFetchController) activeFetchController.abort();
+      activeFetchController = new AbortController();
+
+      try {
+        const res = await fetch(`/api/news/article/?url=${encodeURIComponent(article.link)}`, {
+          signal: activeFetchController.signal,
+        });
+        const data = await res.json();
+        const paragraphs = Array.isArray(data.paragraphs) ? data.paragraphs : [];
+
+        if (paragraphs.length > 0) {
+          modalContent.innerHTML = '';
+          paragraphs.forEach((text) => {
+            const p = document.createElement('p');
+            p.textContent = text;
+            modalContent.appendChild(p);
+          });
+        } else {
+          modalContent.innerHTML = `
+            <p class="text-xs text-slate-500 italic">
+              Full article text could not be extracted from the publisher directly${article.summary ? ' — showing the full summary above.' : '.'}
+            </p>
+          `;
+        }
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          modalContent.innerHTML = `
+            <p class="text-xs text-slate-500 italic">
+              Could not load full article text in-app.
+            </p>
+          `;
+        }
+      }
+    }
+
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('.open-article-btn');
+      if (!btn) return;
+      const idx = Number(btn.dataset.articleIndex);
+      if (!Number.isNaN(idx) && newsArticles[idx]) {
+        openArticleModal(newsArticles[idx]);
+      }
+    });
+
+    document.getElementById('closeArticleModalBtn').addEventListener('click', closeArticleModal);
+    document.getElementById('closeArticleModalFooterBtn').addEventListener('click', closeArticleModal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeArticleModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !modal.classList.contains('hidden')) {
+        closeArticleModal();
+      }
+    });
+  </script>
 </body>
 
 </html>

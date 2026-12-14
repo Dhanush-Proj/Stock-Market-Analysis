@@ -5,6 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  {% include "theme.html" %}
   <title>Stock Exchange Dashboard</title>
 </head>
 
@@ -89,16 +90,16 @@
         <!-- Row 1: KPI Stat Cards (with matching IDs for JS updates) -->
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
           <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
-            <p class="text-xs sm:text-sm font-medium text-slate-500">Price now (USD)</p>
-            <p id="kpi-price" class="text-lg sm:text-2xl font-bold mt-1 sm:mt-2">${{ prices|last|floatformat:2 }}</p>
+            <p class="text-xs sm:text-sm font-medium text-slate-500">Price now ({{ currency_code|default:'USD' }})</p>
+            <p id="kpi-price" class="text-lg sm:text-2xl font-bold mt-1 sm:mt-2">{{ currency_symbol|default:'$' }}{{ prices|last|floatformat:2 }}</p>
           </div>
           <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
-            <p class="text-xs sm:text-sm font-medium text-slate-500">High (USD)</p>
-            <p id="kpi-high" class="text-lg sm:text-2xl font-bold mt-1 sm:mt-2">${{ high }}</p>
+            <p class="text-xs sm:text-sm font-medium text-slate-500">High ({{ currency_code|default:'USD' }})</p>
+            <p id="kpi-high" class="text-lg sm:text-2xl font-bold mt-1 sm:mt-2">{{ currency_symbol|default:'$' }}{{ high }}</p>
           </div>
           <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
-            <p class="text-xs sm:text-sm font-medium text-slate-500">Low (USD)</p>
-            <p id="kpi-low" class="text-lg sm:text-2xl font-bold mt-1 sm:mt-2">${{ low }}</p>
+            <p class="text-xs sm:text-sm font-medium text-slate-500">Low ({{ currency_code|default:'USD' }})</p>
+            <p id="kpi-low" class="text-lg sm:text-2xl font-bold mt-1 sm:mt-2">{{ currency_symbol|default:'$' }}{{ low }}</p>
           </div>
           <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
             <p class="text-xs sm:text-sm font-medium text-slate-500">Volume</p>
@@ -106,11 +107,59 @@
           </div>
         </div>
 
-        <!-- Row 2: Primary Chart Box -->
+        <!-- Row 2: Primary Chart Box with Technical Indicator Toggles -->
         <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
-          <h2 class="text-base font-semibold mb-3 sm:mb-4">Performance Overview</h2>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3 sm:mb-4">
+            <h2 class="text-base font-semibold">Performance Overview</h2>
+            <div class="flex flex-wrap items-center gap-3 text-xs font-medium text-slate-600">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" id="toggleSma20" class="size-3.5 rounded accent-amber-500">
+                <span class="text-amber-600 font-semibold">SMA 20</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" id="toggleSma50" class="size-3.5 rounded accent-violet-600">
+                <span class="text-violet-600 font-semibold">SMA 50</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" id="toggleVolume" class="size-3.5 rounded accent-blue-600">
+                <span class="text-slate-600 font-semibold">Volume</span>
+              </label>
+            </div>
+          </div>
           <div class="relative h-56 sm:h-72 w-full">
             <canvas id="myChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Row 3: Company Fundamentals Snapshot -->
+        <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-semibold text-slate-800">Company Fundamentals</h2>
+            <span id="fund-sector" class="text-xs font-semibold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full">
+              {{ fundamentals.sector|default:"—" }}
+            </span>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-4 text-sm">
+            <div class="p-3 rounded-lg bg-slate-50 border border-slate-100">
+              <p class="text-xs text-slate-500">Market Cap</p>
+              <p id="fund-market-cap" class="font-bold text-slate-900 mt-1">{{ fundamentals.market_cap|default:"—" }}</p>
+            </div>
+            <div class="p-3 rounded-lg bg-slate-50 border border-slate-100">
+              <p class="text-xs text-slate-500">P/E Ratio</p>
+              <p id="fund-pe" class="font-bold text-slate-900 mt-1">{{ fundamentals.pe_ratio|default:"—" }}</p>
+            </div>
+            <div class="p-3 rounded-lg bg-slate-50 border border-slate-100">
+              <p class="text-xs text-slate-500">52W High</p>
+              <p id="fund-52w-high" class="font-bold text-slate-900 mt-1">{% if fundamentals.week_52_high %}{{ currency_symbol|default:'$' }}{{ fundamentals.week_52_high }}{% else %}—{% endif %}</p>
+            </div>
+            <div class="p-3 rounded-lg bg-slate-50 border border-slate-100">
+              <p class="text-xs text-slate-500">52W Low</p>
+              <p id="fund-52w-low" class="font-bold text-slate-900 mt-1">{% if fundamentals.week_52_low %}{{ currency_symbol|default:'$' }}{{ fundamentals.week_52_low }}{% else %}—{% endif %}</p>
+            </div>
+            <div class="p-3 rounded-lg bg-slate-50 border border-slate-100 col-span-2 sm:col-span-1">
+              <p class="text-xs text-slate-500">Dividend Yield</p>
+              <p id="fund-dividend" class="font-bold text-slate-900 mt-1">{{ fundamentals.dividend_yield|default:"—" }}</p>
+            </div>
           </div>
         </div>
       </main>
@@ -119,34 +168,87 @@
   <!-- Safely serialize your lists from Django -->
   {{ timestamps|json_script:"chart-labels" }}
   {{ prices|json_script:"chart-prices" }}
+  {{ sma20|json_script:"chart-sma20" }}
+  {{ sma50|json_script:"chart-sma50" }}
+  {{ volumes|json_script:"chart-volumes" }}
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script>
     const labelsEl = document.getElementById('chart-labels');
     const pricesEl = document.getElementById('chart-prices');
+    const sma20El = document.getElementById('chart-sma20');
+    const sma50El = document.getElementById('chart-sma50');
+    const volumesEl = document.getElementById('chart-volumes');
+
+    let currencySymbol = "{{ currency_symbol|default:'$'|escapejs }}";
+    let currencyCode = "{{ currency_code|default:'USD'|escapejs }}";
 
     // Fallback empty arrays if Django hasn't rendered the tags yet
     const labels = labelsEl ? JSON.parse(labelsEl.textContent) : [];
     const prices = pricesEl ? JSON.parse(pricesEl.textContent) : [];
+    let currentSma20 = sma20El ? JSON.parse(sma20El.textContent) : [];
+    let currentSma50 = sma50El ? JSON.parse(sma50El.textContent) : [];
+    let currentVolumes = volumesEl ? JSON.parse(volumesEl.textContent) : [];
 
     const ctx = document.getElementById('myChart').getContext('2d');
     const myChart = new Chart(ctx, {
       type: 'line',
       data: {
         labels: labels,
-        datasets: [{
-          label: '{{ ticker|default:"AAPL"|escapejs }} Price (USD)',
-          data: prices,
-          borderColor: 'rgba(75, 192, 192, 1)',
-          backgroundColor: 'rgba(75, 192, 192, 0.2)',
-          fill: true,
-          tension: 0.1,
-          pointRadius: 2
-        }]
+        datasets: [
+          {
+            label: '{{ ticker|default:"AAPL"|escapejs }} Price (' + currencyCode + ')',
+            data: prices,
+            borderColor: 'rgba(37, 99, 235, 1)',
+            backgroundColor: 'rgba(37, 99, 235, 0.14)',
+            fill: true,
+            tension: 0.1,
+            pointRadius: 2,
+            yAxisID: 'y',
+            order: 1
+          },
+          {
+            label: 'SMA 20',
+            data: currentSma20,
+            borderColor: '#f59e0b',
+            borderWidth: 1.8,
+            borderDash: [4, 4],
+            pointRadius: 0,
+            fill: false,
+            tension: 0.15,
+            hidden: true,
+            yAxisID: 'y',
+            order: 2
+          },
+          {
+            label: 'SMA 50',
+            data: currentSma50,
+            borderColor: '#8b5cf6',
+            borderWidth: 1.8,
+            borderDash: [6, 4],
+            pointRadius: 0,
+            fill: false,
+            tension: 0.15,
+            hidden: true,
+            yAxisID: 'y',
+            order: 3
+          },
+          {
+            type: 'bar',
+            label: 'Volume',
+            data: currentVolumes,
+            backgroundColor: 'rgba(148, 163, 184, 0.3)',
+            borderWidth: 0,
+            hidden: true,
+            yAxisID: 'yVolume',
+            order: 4
+          }
+        ]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
         plugins: {
           legend: { position: 'top' },
           title: {
@@ -160,11 +262,31 @@
             title: { display: true, text: 'Time' }
           },
           y: {
-            title: { display: true, text: 'Price (USD)' }
+            title: { display: true, text: 'Price (' + currencyCode + ')' }
+          },
+          yVolume: {
+            display: false,
+            position: 'right',
+            beginAtZero: true,
+            grid: { drawOnChartArea: false },
+            suggestedMax: currentVolumes.length ? Math.max(...currentVolumes) * 4 : 100
           }
         }
       }
     });
+
+    function syncIndicatorVisibility() {
+      const showSma20 = document.getElementById('toggleSma20').checked;
+      const showSma50 = document.getElementById('toggleSma50').checked;
+      const showVol = document.getElementById('toggleVolume').checked;
+      myChart.data.datasets[1].hidden = !showSma20;
+      myChart.data.datasets[2].hidden = !showSma50;
+      myChart.data.datasets[3].hidden = !showVol;
+      myChart.update('none');
+    }
+    document.getElementById('toggleSma20').addEventListener('change', syncIndicatorVisibility);
+    document.getElementById('toggleSma50').addEventListener('change', syncIndicatorVisibility);
+    document.getElementById('toggleVolume').addEventListener('change', syncIndicatorVisibility);
 
     const PERIOD_OPTIONS = [
       { value: '1d', label: '1 Day' },
@@ -213,15 +335,39 @@
           return;
         }
 
-        document.getElementById('kpi-price').textContent = `$${Number(data.latest_price).toFixed(2)}`;
-        document.getElementById('kpi-high').textContent = `$${Number(data.high).toFixed(2)}`;
-        document.getElementById('kpi-low').textContent = `$${Number(data.low).toFixed(2)}`;
+        if (data.currency_symbol) currencySymbol = data.currency_symbol;
+        if (data.currency_code) currencyCode = data.currency_code;
+
+        document.getElementById('kpi-price').textContent = `${currencySymbol}${Number(data.latest_price).toFixed(2)}`;
+        document.getElementById('kpi-high').textContent = `${currencySymbol}${Number(data.high).toFixed(2)}`;
+        document.getElementById('kpi-low').textContent = `${currencySymbol}${Number(data.low).toFixed(2)}`;
         document.getElementById('kpi-volume').textContent = data.volume;
 
+        currentSma20 = data.sma20 || [];
+        currentSma50 = data.sma50 || [];
+        currentVolumes = data.volumes || [];
+
         myChart.data.labels = data.timestamps;
-        myChart.data.datasets[0].label = `${data.ticker} Price (USD)`;
+        myChart.data.datasets[0].label = `${data.ticker} Price (${currencyCode})`;
         myChart.data.datasets[0].data = data.prices;
+        myChart.data.datasets[1].data = currentSma20;
+        myChart.data.datasets[2].data = currentSma50;
+        myChart.data.datasets[3].data = currentVolumes;
+        myChart.options.scales.y.title.text = `Price (${currencyCode})`;
+        myChart.options.scales.yVolume.suggestedMax = currentVolumes.length
+          ? Math.max(...currentVolumes) * 4
+          : 100;
         myChart.update(silent ? 'none' : undefined);
+
+        const fund = data.fundamentals || {};
+        document.getElementById('fund-sector').textContent = fund.sector || '—';
+        document.getElementById('fund-market-cap').textContent = fund.market_cap || '—';
+        document.getElementById('fund-pe').textContent = fund.pe_ratio || '—';
+        document.getElementById('fund-52w-high').textContent =
+          fund.week_52_high != null ? `${currencySymbol}${Number(fund.week_52_high).toFixed(2)}` : '—';
+        document.getElementById('fund-52w-low').textContent =
+          fund.week_52_low != null ? `${currencySymbol}${Number(fund.week_52_low).toFixed(2)}` : '—';
+        document.getElementById('fund-dividend').textContent = fund.dividend_yield || '—';
 
         const lastUpdatedEl = document.getElementById('lastUpdated');
         if (lastUpdatedEl) {

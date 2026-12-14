@@ -1,0 +1,186 @@
+<script>
+  (function () {
+    const saved = localStorage.getItem('stock_theme');
+    const initial = saved === 'dark' || saved === 'light' ? saved : 'light';
+    document.documentElement.dataset.theme = initial;
+  })();
+</script>
+
+<style>
+  html[data-theme="dark"] body {
+    background-color: #020617 !important;
+    color: #e2e8f0 !important;
+  }
+
+  html[data-theme="dark"] header {
+    background-color: #0f172a !important;
+    border-color: #1e293b !important;
+  }
+
+  html[data-theme="dark"] .bg-white {
+    background-color: #0f172a !important;
+  }
+
+  html[data-theme="dark"] .bg-slate-100,
+  html[data-theme="dark"] .bg-slate-50,
+  html[data-theme="dark"] .bg-slate-50\/50 {
+    background-color: #1e293b !important;
+  }
+
+  html[data-theme="dark"] .border-slate-200,
+  html[data-theme="dark"] .border-slate-300 {
+    border-color: #334155 !important;
+  }
+
+  html[data-theme="dark"] .border-slate-100,
+  html[data-theme="dark"] .divide-slate-100 > :not(:last-child) {
+    border-color: #1e293b !important;
+  }
+
+  html[data-theme="dark"] .text-slate-900,
+  html[data-theme="dark"] .text-slate-800 {
+    color: #f1f5f9 !important;
+  }
+
+  html[data-theme="dark"] .text-slate-700,
+  html[data-theme="dark"] .text-slate-600 {
+    color: #cbd5e1 !important;
+  }
+
+  html[data-theme="dark"] .text-slate-500,
+  html[data-theme="dark"] .text-slate-400 {
+    color: #94a3b8 !important;
+  }
+
+  html[data-theme="dark"] .hover\:bg-slate-50:hover,
+  html[data-theme="dark"] .hover\:bg-slate-100:hover {
+    background-color: #1e293b !important;
+  }
+
+  html[data-theme="dark"] .hover\:bg-blue-50:hover {
+    background-color: rgba(59, 130, 246, 0.16) !important;
+  }
+
+  html[data-theme="dark"] .bg-blue-50 {
+    background-color: rgba(59, 130, 246, 0.15) !important;
+  }
+
+  html[data-theme="dark"] .text-blue-600,
+  html[data-theme="dark"] .text-blue-700 {
+    color: #60a5fa !important;
+  }
+
+  html[data-theme="dark"] .bg-emerald-50,
+  html[data-theme="dark"] .bg-emerald-50\/70 {
+    background-color: rgba(16, 185, 129, 0.14) !important;
+  }
+
+  html[data-theme="dark"] .border-emerald-200,
+  html[data-theme="dark"] .border-emerald-100 {
+    border-color: rgba(16, 185, 129, 0.35) !important;
+  }
+
+  html[data-theme="dark"] .text-emerald-700,
+  html[data-theme="dark"] .text-emerald-600,
+  html[data-theme="dark"] .text-emerald-800 {
+    color: #34d399 !important;
+  }
+
+  html[data-theme="dark"] .bg-rose-50,
+  html[data-theme="dark"] .bg-rose-50\/70 {
+    background-color: rgba(244, 63, 94, 0.15) !important;
+  }
+
+  html[data-theme="dark"] .border-rose-200,
+  html[data-theme="dark"] .border-rose-100 {
+    border-color: rgba(244, 63, 94, 0.35) !important;
+  }
+
+  html[data-theme="dark"] .text-rose-700,
+  html[data-theme="dark"] .text-rose-600,
+  html[data-theme="dark"] .text-rose-800 {
+    color: #fb7185 !important;
+  }
+
+  html[data-theme="dark"] .chart-mode-btn.bg-white,
+  html[data-theme="dark"] .compare-mode-btn.bg-white {
+    background-color: #0f172a !important;
+    color: #60a5fa !important;
+  }
+
+  html[data-theme="dark"] input[type="text"],
+  html[data-theme="dark"] input[type="password"],
+  html[data-theme="dark"] input[type="email"],
+  html[data-theme="dark"] input[type="number"],
+  html[data-theme="dark"] select,
+  html[data-theme="dark"] textarea {
+    background-color: #020617 !important;
+    border-color: #334155 !important;
+    color: #f8fafc !important;
+  }
+</style>
+
+<script>
+  window.applyChartTheme = function (theme) {
+    if (typeof Chart === 'undefined') return;
+    const isDark = theme === 'dark';
+    const textColor = isDark ? '#94a3b8' : '#64748b';
+    const legendColor = isDark ? '#cbd5e1' : '#334155';
+    const gridColor = isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.08)';
+    const tooltipBg = isDark ? 'rgba(15, 23, 42, 0.95)' : 'rgba(15, 23, 42, 0.9)';
+
+    Chart.defaults.color = textColor;
+    Chart.defaults.borderColor = gridColor;
+    Chart.defaults.plugins.legend.labels.color = legendColor;
+    Chart.defaults.plugins.tooltip.backgroundColor = tooltipBg;
+
+    if (Chart.instances) {
+      Object.values(Chart.instances).forEach((chart) => {
+        if (!chart || !chart.options) return;
+        if (chart.options.plugins?.legend?.labels) {
+          chart.options.plugins.legend.labels.color = legendColor;
+        }
+        if (chart.options.plugins?.tooltip) {
+          chart.options.plugins.tooltip.backgroundColor = tooltipBg;
+        }
+        if (chart.options.scales) {
+          Object.values(chart.options.scales).forEach((scale) => {
+            if (scale.ticks) scale.ticks.color = textColor;
+            if (scale.title) scale.title.color = legendColor;
+            if (scale.grid) scale.grid.color = gridColor;
+          });
+        }
+        chart.update('none');
+      });
+    }
+  };
+
+  window.syncThemeToggleUI = function () {
+    const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+    const sunIcon = document.getElementById('themeIconSun');
+    const moonIcon = document.getElementById('themeIconMoon');
+    const labelEl = document.getElementById('themeToggleLabel');
+    if (sunIcon && moonIcon) {
+      sunIcon.classList.toggle('hidden', theme !== 'dark');
+      moonIcon.classList.toggle('hidden', theme === 'dark');
+    }
+    if (labelEl) {
+      labelEl.textContent = theme === 'dark' ? 'Light' : 'Dark';
+    }
+  };
+
+  window.toggleTheme = function () {
+    const current = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+    const next = current === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem('stock_theme', next);
+    window.syncThemeToggleUI();
+    window.applyChartTheme(next);
+  };
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+    window.syncThemeToggleUI();
+    window.applyChartTheme(theme);
+  });
+</script>

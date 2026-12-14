@@ -46,6 +46,18 @@ class UserProfile(models.Model):
         (30, "30 seconds"),
         (60, "60 seconds"),
     ]
+    CURRENCY_CHOICES = [
+        ("USD", "USD ($)"),
+        ("INR", "INR (₹)"),
+        ("EUR", "EUR (€)"),
+        ("GBP", "GBP (£)"),
+    ]
+    CURRENCY_SYMBOLS = {
+        "USD": "$",
+        "INR": "₹",
+        "EUR": "€",
+        "GBP": "£",
+    }
     AVATAR_CLASS_MAP = {
         "blue": "bg-blue-600",
         "emerald": "bg-emerald-600",
@@ -67,6 +79,7 @@ class UserProfile(models.Model):
     default_ticker = models.CharField(max_length=20, default="AAPL")
     default_period = models.CharField(max_length=10, choices=PERIOD_CHOICES, default="1d")
     refresh_interval_seconds = models.PositiveIntegerField(choices=REFRESH_CHOICES, default=5)
+    currency = models.CharField(max_length=10, choices=CURRENCY_CHOICES, default="USD")
     email_alerts = models.BooleanField(default=True)
     updated_at = models.DateTimeField(auto_now=True)
 

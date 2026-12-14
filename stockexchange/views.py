@@ -1,16 +1,26 @@
+import csv
 from datetime import datetime, timezone as dt_timezone
 from decimal import Decimal, InvalidOperation
+from html import unescape as html_unescape
+from html.parser import HTMLParser
+import ipaddress
 import json
 import math
+import re
+import socket
 import threading
 import time
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import AuthenticationForm, PasswordChangeForm, UserCreationForm
+from django.core.mail import send_mail
 from django.db import OperationalError
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -27,6 +37,102 @@ def get_user_profile(user):
         return profile
     except OperationalError:
         return None
+
+
+def _get_fx_rate(currency_code):
+    code = (currency_code or "USD").upper()
+    if code == "USD":
+        return 1.0
+    cache_key = ("fx_rate", code)
+    cached = _get_cached(cache_key, ttl=300)
+    if cached is not None:
+        return cached
+
+    pair = f"USD{code}=X"
+    try:
+        df = yf.download(tickers=pair, period="5d", interval="1d", progress=False, threads=False)
+        if not df.empty:
+            if hasattr(df.columns, "levels"):
+                df.columns = df.columns.get_level_values(0)
+            rate = float(df["Close"].dropna().iloc[-1])
+            if math.isfinite(rate) and rate > 0:
+                _set_cached(cache_key, rate)
+                return rate
+    except Exception:
+        pass
+    return 1.0
+
+
+def _get_currency_context(user):
+    profile = get_user_profile(user)
+    code = (getattr(profile, "currency", None) or "USD").upper()
+    if code not in UserProfile.CURRENCY_SYMBOLS:
+        code = "USD"
+    return {
+        "currency_code": code,
+        "currency_symbol": UserProfile.CURRENCY_SYMBOLS.get(code, "$"),
+        "fx_rate": _get_fx_rate(code),
+    }
+
+
+def _format_large_number(val):
+    if val is None:
+        return "—"
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return "—"
+    if not math.isfinite(num) or num <= 0:
+        return "—"
+    for suffix, divisor in [("T", 1e12), ("B", 1e9), ("M", 1e6)]:
+        if num >= divisor:
+            return f"{num / divisor:.2f}{suffix}"
+    return f"{num:,.0f}"
+
+
+def _fetch_fundamentals(ticker):
+    sym = (ticker or "").strip().upper()
+    if not sym:
+        return {}
+    cache_key = ("fundamentals", sym)
+    cached = _get_cached(cache_key, ttl=300)
+    if cached is not None:
+        return cached
+
+    data = {
+        "market_cap": "—",
+        "pe_ratio": "—",
+        "week_52_high": None,
+        "week_52_low": None,
+        "dividend_yield": "—",
+        "sector": "—",
+    }
+    try:
+        info = yf.Ticker(sym).info or {}
+        mc = info.get("marketCap")
+        if mc:
+            data["market_cap"] = _format_large_number(mc)
+        pe = info.get("trailingPE") or info.get("forwardPE")
+        if pe is not None and math.isfinite(float(pe)):
+            data["pe_ratio"] = f"{float(pe):.2f}"
+        hi52 = info.get("fiftyTwoWeekHigh")
+        lo52 = info.get("fiftyTwoWeekLow")
+        if hi52 is not None and math.isfinite(float(hi52)):
+            data["week_52_high"] = round(float(hi52), 2)
+        if lo52 is not None and math.isfinite(float(lo52)):
+            data["week_52_low"] = round(float(lo52), 2)
+        div = info.get("dividendYield")
+        if div is not None and math.isfinite(float(div)):
+            pct = float(div) * 100 if float(div) < 1 else float(div)
+            data["dividend_yield"] = f"{pct:.2f}%"
+        sector = info.get("sector") or info.get("quoteType")
+        if sector:
+            data["sector"] = str(sector)
+    except Exception:
+        pass
+
+    _set_cached(cache_key, data)
+    return data
 
 _CACHE_LOCK = threading.Lock()
 _STOCK_CACHE = {}
@@ -70,49 +176,76 @@ def search_tickers(request):
         return JsonResponse({"results": [], "error": str(e)})
 
 
-def get_stock_payload(ticker="AAPL", period="1d", interval="1m"):
+def get_stock_payload(ticker="AAPL", period="1d", interval="1m", fx_rate=1.0, currency_code="USD", currency_symbol="$"):
     cache_key = ("stock", ticker.upper(), period, interval)
-    cached = _get_cached(cache_key)
-    if cached is not None:
-        return cached
+    base_payload = _get_cached(cache_key)
+    if base_payload is None:
+        df = yf.download(
+            tickers=ticker,
+            period=period,
+            interval=interval,
+            progress=False,
+            prepost=True,
+            threads=False,
+        )
+        if df.empty:
+            return {"error": "No data found"}
 
-    df = yf.download(
-        tickers=ticker,
-        period=period,
-        interval=interval,
-        progress=False,
-        prepost=True,
-        threads=False,
-    )
-    if df.empty:
-        return {"error": "No data found"}
+        if hasattr(df.columns, "levels"):
+            df.columns = df.columns.get_level_values(0)
 
-    if hasattr(df.columns, "levels"):
-        df.columns = df.columns.get_level_values(0)
+        df = df.reset_index()
+        time_col = "Datetime" if "Datetime" in df.columns else "Date"
 
-    df = df.reset_index()
-    time_col = "Datetime" if "Datetime" in df.columns else "Date"
+        intraday_intervals = {"1m", "2m", "5m", "15m", "30m", "60m", "90m", "1h"}
+        fmt = "%m-%d %H:%M" if interval in intraday_intervals else "%Y-%m-%d"
 
-    # Format based on interval so intraday charts (1m, 15m, 1h) keep their timestamps
-    intraday_intervals = {"1m", "2m", "5m", "15m", "30m", "60m", "90m", "1h"}
-    fmt = "%m-%d %H:%M" if interval in intraday_intervals else "%Y-%m-%d"
+        latest = float(df["Close"].iloc[-1])
+        first = float(df["Open"].iloc[0])
+        change_pct = ((latest - first) / first) * 100 if first else 0.0
 
-    latest = float(df["Close"].iloc[-1])
-    first = float(df["Open"].iloc[0])
-    change_pct = ((latest - first) / first) * 100
+        sma20_series = df["Close"].rolling(20, min_periods=1).mean()
+        sma50_series = df["Close"].rolling(50, min_periods=1).mean()
 
-    payload = {
-        "ticker": ticker.upper(),
-        "latest_price": round(latest, 2),
-        "high": round(float(df["High"].max()), 2),
-        "low": round(float(df["Low"].min()), 2),
-        "volume": int(df["Volume"].sum()),
-        "change_pct": round(change_pct, 2),
-        "timestamps": df[time_col].dt.strftime(fmt).tolist(),
-        "prices": df["Close"].round(2).tolist(),
+        base_payload = {
+            "ticker": ticker.upper(),
+            "latest_price": round(latest, 2),
+            "high": round(float(df["High"].max()), 2),
+            "low": round(float(df["Low"].min()), 2),
+            "volume": int(df["Volume"].fillna(0).sum()),
+            "change_pct": round(change_pct, 2),
+            "timestamps": df[time_col].dt.strftime(fmt).tolist(),
+            "prices": df["Close"].round(2).tolist(),
+            "sma20": sma20_series.round(2).tolist(),
+            "sma50": sma50_series.round(2).tolist(),
+            "volumes": df["Volume"].fillna(0).astype(int).tolist(),
+            "fundamentals": _fetch_fundamentals(ticker),
+        }
+        _set_cached(cache_key, base_payload)
+
+    rate = fx_rate or 1.0
+    fund = dict(base_payload.get("fundamentals", {}))
+    if fund.get("week_52_high") is not None:
+        fund["week_52_high"] = round(fund["week_52_high"] * rate, 2)
+    if fund.get("week_52_low") is not None:
+        fund["week_52_low"] = round(fund["week_52_low"] * rate, 2)
+
+    return {
+        "ticker": base_payload["ticker"],
+        "latest_price": round(base_payload["latest_price"] * rate, 2),
+        "high": round(base_payload["high"] * rate, 2),
+        "low": round(base_payload["low"] * rate, 2),
+        "volume": base_payload["volume"],
+        "change_pct": base_payload["change_pct"],
+        "timestamps": base_payload["timestamps"],
+        "prices": [round(p * rate, 2) for p in base_payload["prices"]],
+        "sma20": [round(p * rate, 2) for p in base_payload["sma20"]],
+        "sma50": [round(p * rate, 2) for p in base_payload["sma50"]],
+        "volumes": base_payload["volumes"],
+        "fundamentals": fund,
+        "currency_code": currency_code,
+        "currency_symbol": currency_symbol,
     }
-    _set_cached(cache_key, payload)
-    return payload
 
 
 def dashboard(request):
@@ -120,15 +253,25 @@ def dashboard(request):
     default_ticker = profile.default_ticker if profile and profile.default_ticker else "AAPL"
     default_period = profile.default_period if profile and profile.default_period else "1d"
     refresh_seconds = profile.refresh_interval_seconds if profile else 5
+    curr = _get_currency_context(request.user)
 
     ticker = request.GET.get("ticker", default_ticker).strip().upper() or default_ticker
     period = request.GET.get("period", default_period).strip() or default_period
     default_interval = "1m" if period == "1d" else "1d"
 
-    payload = get_stock_payload(ticker=ticker, period=period, interval=default_interval)
+    payload = get_stock_payload(
+        ticker=ticker,
+        period=period,
+        interval=default_interval,
+        fx_rate=curr["fx_rate"],
+        currency_code=curr["currency_code"],
+        currency_symbol=curr["currency_symbol"],
+    )
     payload.setdefault("ticker", ticker)
     payload["period"] = period
     payload["refresh_interval_seconds"] = refresh_seconds
+    payload.setdefault("currency_code", curr["currency_code"])
+    payload.setdefault("currency_symbol", curr["currency_symbol"])
     return render(request, "dashboard/dashboard.html", payload)
 
 
@@ -137,7 +280,17 @@ def stock_api(request):
     period = request.GET.get("period", "1d")
     default_interval = "1m" if period == "1d" else "1d"
     interval = request.GET.get("interval", default_interval)
-    return JsonResponse(get_stock_payload(ticker=ticker, period=period, interval=interval))
+    curr = _get_currency_context(request.user)
+    return JsonResponse(
+        get_stock_payload(
+            ticker=ticker,
+            period=period,
+            interval=interval,
+            fx_rate=curr["fx_rate"],
+            currency_code=curr["currency_code"],
+            currency_symbol=curr["currency_symbol"],
+        )
+    )
 
 
 TOP_10_STOCKS = [
@@ -707,9 +860,37 @@ def _classify_trade_signal(current_price, entry_price, gain_loss_pct, tech):
     }
 
 
+def compute_realized_pnl(user):
+    """Compute cumulative realized P&L (in USD) from TradeLog using weighted-average cost."""
+    try:
+        logs = list(TradeLog.objects.filter(user=user).order_by("executed_at", "id"))
+    except OperationalError:
+        return 0.0
+
+    holdings = {}
+    realized = 0.0
+    for log in logs:
+        qty = float(log.shares)
+        px = float(log.price)
+        sym = log.symbol.upper()
+        pos = holdings.setdefault(sym, {"shares": 0.0, "cost": 0.0})
+        if log.side == "BUY":
+            pos["shares"] += qty
+            pos["cost"] += qty * px
+        elif log.side == "SELL" and pos["shares"] > 0:
+            avg_cost = pos["cost"] / pos["shares"]
+            sell_qty = min(qty, pos["shares"])
+            realized += (px - avg_cost) * sell_qty
+            pos["shares"] -= sell_qty
+            pos["cost"] = max(pos["cost"] - avg_cost * sell_qty, 0.0)
+    return round(realized, 2)
+
+
 def get_followed_portfolio_payload(user):
     followed = list(FollowedCompany.objects.filter(user=user))
     symbols = [item.symbol for item in followed]
+    curr = _get_currency_context(user)
+    rate = curr["fx_rate"]
     now = timezone.now()
     now_ms = int(now.timestamp() * 1000)
 
@@ -736,11 +917,13 @@ def get_followed_portfolio_payload(user):
 
     for item in followed:
         shares = float(item.shares)
-        entry_price = float(item.entry_price)
+        entry_price_usd = float(item.entry_price)
         sym_points = histories.get(item.symbol, [])
         price_live = bool(sym_points)
-        current_price = sym_points[-1][1] if sym_points else entry_price
+        current_price_usd = sym_points[-1][1] if sym_points else entry_price_usd
 
+        entry_price = entry_price_usd * rate
+        current_price = current_price_usd * rate
         cost_basis = entry_price * shares
         current_value = current_price * shares
         gain_loss = current_value - cost_basis
@@ -757,8 +940,9 @@ def get_followed_portfolio_payload(user):
                 "gain_loss": 0.0,
             }
         ]
-        for t_ms, p in sym_points:
+        for t_ms, p_usd in sym_points:
             if t_ms > created_ms:
+                p = round(p_usd * rate, 2)
                 series.append(
                     {
                         "t": t_ms,
@@ -776,8 +960,8 @@ def get_followed_portfolio_payload(user):
             )
 
         signal = _classify_trade_signal(
-            current_price=current_price,
-            entry_price=entry_price,
+            current_price=current_price_usd,
+            entry_price=entry_price_usd,
             gain_loss_pct=gain_loss_pct,
             tech=trade_signals.get(item.symbol),
         )
@@ -808,15 +992,20 @@ def get_followed_portfolio_payload(user):
     total_gain_loss_pct = (
         (total_gain_loss / total_invested) * 100 if total_invested > 0 else 0.0
     )
+    realized_pnl = round(compute_realized_pnl(user) * rate, 2)
 
     return {
         "companies": companies,
+        "currency_code": curr["currency_code"],
+        "currency_symbol": curr["currency_symbol"],
         "summary": {
             "count": len(companies),
             "total_invested": round(total_invested, 2),
             "total_current_value": round(total_current_value, 2),
             "total_gain_loss": round(total_gain_loss, 2),
             "total_gain_loss_pct": round(total_gain_loss_pct, 2),
+            "realized_pnl": realized_pnl,
+            "net_pnl": round(total_gain_loss + realized_pnl, 2),
         },
     }
 
@@ -940,11 +1129,16 @@ def profile_view(request):
             default_ticker = request.POST.get("default_ticker", "AAPL").strip().upper()[:20] or "AAPL"
             default_period = request.POST.get("default_period", "1d").strip()
             refresh_raw = request.POST.get("refresh_interval_seconds", "5").strip()
+            currency = request.POST.get("currency", "USD").strip().upper()
             email_alerts = request.POST.get("email_alerts") == "on"
 
             valid_periods = {key for key, _ in UserProfile.PERIOD_CHOICES}
             if default_period not in valid_periods:
                 default_period = "1d"
+
+            valid_currencies = {key for key, _ in UserProfile.CURRENCY_CHOICES}
+            if currency not in valid_currencies:
+                currency = "USD"
 
             valid_refresh = {val for val, _ in UserProfile.REFRESH_CHOICES}
             try:
@@ -957,12 +1151,14 @@ def profile_view(request):
             profile.default_ticker = default_ticker
             profile.default_period = default_period
             profile.refresh_interval_seconds = refresh_seconds
+            profile.currency = currency
             profile.email_alerts = email_alerts
             profile.save(
                 update_fields=[
                     "default_ticker",
                     "default_period",
                     "refresh_interval_seconds",
+                    "currency",
                     "email_alerts",
                     "updated_at",
                 ]
@@ -990,6 +1186,7 @@ def profile_view(request):
             "avatar_class_map": UserProfile.AVATAR_CLASS_MAP,
             "period_choices": UserProfile.PERIOD_CHOICES,
             "refresh_choices": UserProfile.REFRESH_CHOICES,
+            "currency_choices": UserProfile.CURRENCY_CHOICES,
             "password_form": password_form,
             "followed_count": followed_count,
         },
@@ -1139,25 +1336,23 @@ def follow_toggle_api(request):
     return JsonResponse({"symbol": symbol, "following": True})
 
 
-@login_required
-def signals_view(request):
-    profile = get_user_profile(request.user)
-    portfolio = get_followed_portfolio_payload(request.user)
-    companies = portfolio["companies"]
-
+def _evaluate_user_alerts(user, prices_map=None):
+    """Evaluate active price alerts for a user, trigger hits, and dispatch email when enabled."""
     try:
-        alerts = list(PriceAlert.objects.filter(user=request.user))
+        alerts = list(PriceAlert.objects.filter(user=user))
     except OperationalError:
-        alerts = []
+        return [], {}, []
 
-    alert_symbols = {a.symbol for a in alerts if a.is_active}
-    company_prices = {c["symbol"]: c["current_price"] for c in companies}
-    missing_symbols = [s for s in alert_symbols if s not in company_prices]
-    if missing_symbols:
-        company_prices.update(get_live_prices_for_symbols(missing_symbols))
+    active_symbols = {a.symbol for a in alerts if a.is_active}
+    company_prices = dict(prices_map or {})
+    missing = [s for s in active_symbols if s not in company_prices]
+    if missing:
+        company_prices.update(get_live_prices_for_symbols(missing))
 
+    profile = get_user_profile(user)
     now = timezone.now()
-    newly_triggered = []
+    triggered = []
+
     for alert in alerts:
         live = company_prices.get(alert.symbol)
         if alert.is_active and live is not None:
@@ -1169,10 +1364,46 @@ def signals_view(request):
                 alert.is_active = False
                 alert.triggered_at = now
                 alert.save(update_fields=["is_active", "triggered_at"])
-                newly_triggered.append(f"{alert.symbol} hit ${live:.2f} ({alert.condition} ${target:.2f})")
+                msg = f"{alert.symbol} hit ${live:.2f} ({alert.condition} ${target:.2f})"
+                triggered.append(
+                    {
+                        "id": alert.id,
+                        "symbol": alert.symbol,
+                        "price": round(live, 2),
+                        "condition": alert.condition,
+                        "target": round(target, 2),
+                        "message": msg,
+                    }
+                )
+                if profile and profile.email_alerts and user.email:
+                    send_mail(
+                        subject=f"Stock Alert: {alert.symbol} {alert.condition} ${target:.2f}",
+                        message=f"Hello {user.username},\n\nYour price alert triggered: {msg}.\n",
+                        from_email=getattr(settings, "DEFAULT_FROM_EMAIL", "noreply@stockexchange.local"),
+                        recipient_list=[user.email],
+                        fail_silently=True,
+                    )
 
-    if newly_triggered:
-        messages.success(request, "Triggered alerts: " + "; ".join(newly_triggered))
+    return alerts, company_prices, triggered
+
+
+@login_required
+def check_alerts_api(request):
+    _, _, triggered = _evaluate_user_alerts(request.user)
+    return JsonResponse({"triggered": triggered})
+
+
+@login_required
+def signals_view(request):
+    profile = get_user_profile(request.user)
+    portfolio = get_followed_portfolio_payload(request.user)
+    companies = portfolio["companies"]
+
+    usd_prices = get_live_prices_for_symbols([c["symbol"] for c in companies])
+    alerts, company_prices, triggered = _evaluate_user_alerts(request.user, prices_map=usd_prices)
+
+    if triggered:
+        messages.success(request, "Triggered alerts: " + "; ".join(t["message"] for t in triggered))
 
     alert_rows = [
         {
@@ -1255,9 +1486,74 @@ def trades_view(request):
         {
             "companies": portfolio["companies"],
             "summary": portfolio["summary"],
+            "currency_code": portfolio["currency_code"],
+            "currency_symbol": portfolio["currency_symbol"],
             "trades": trades,
         },
     )
+
+
+@login_required
+def export_portfolio_csv(request):
+    portfolio = get_followed_portfolio_payload(request.user)
+    curr_code = portfolio["currency_code"]
+
+    response = HttpResponse(content_type="text/csv")
+    response["Content-Disposition"] = 'attachment; filename="portfolio_followed.csv"'
+    writer = csv.writer(response)
+    writer.writerow(
+        [
+            "Symbol",
+            "Company Name",
+            "Shares",
+            f"Entry Price ({curr_code})",
+            f"Live Price ({curr_code})",
+            f"Current Value ({curr_code})",
+            f"Gain/Loss ({curr_code})",
+            "Gain/Loss (%)",
+        ]
+    )
+    for c in portfolio["companies"]:
+        writer.writerow(
+            [
+                c["symbol"],
+                c["company_name"],
+                c["shares"],
+                c["entry_price"],
+                c["current_price"],
+                c["current_value"],
+                c["gain_loss"],
+                c["gain_loss_pct"],
+            ]
+        )
+    return response
+
+
+@login_required
+def export_trades_csv(request):
+    try:
+        trades = list(TradeLog.objects.filter(user=request.user))
+    except OperationalError:
+        trades = []
+
+    response = HttpResponse(content_type="text/csv")
+    response["Content-Disposition"] = 'attachment; filename="trade_history.csv"'
+    writer = csv.writer(response)
+    writer.writerow(["Date (UTC)", "Side", "Symbol", "Company Name", "Shares", "Price (USD)", "Total (USD)", "Note"])
+    for t in trades:
+        writer.writerow(
+            [
+                t.executed_at.strftime("%Y-%m-%d %H:%M:%S"),
+                t.side,
+                t.symbol,
+                t.company_name,
+                t.shares,
+                t.price,
+                round(float(t.total_value), 2),
+                t.note,
+            ]
+        )
+    return response
 
 
 @login_required
@@ -1533,7 +1829,16 @@ def _fetch_market_news(symbols):
                 or item.get("publisher")
                 or "Market News"
             )
-            summary = (content.get("summary") or item.get("summary") or "").strip()
+            summary = (content.get("summary") or content.get("description") or item.get("summary") or "").strip()
+
+            thumb_url = ""
+            thumb = content.get("thumbnail") or item.get("thumbnail")
+            if isinstance(thumb, dict):
+                resolutions = thumb.get("resolutions") or []
+                if resolutions and isinstance(resolutions, list):
+                    thumb_url = (resolutions[-1].get("url") or resolutions[0].get("url") or "").strip()
+                elif thumb.get("originalUrl"):
+                    thumb_url = str(thumb.get("originalUrl")).strip()
 
             pub_display = ""
             pub_date = content.get("pubDate") or content.get("displayTime")
@@ -1553,6 +1858,7 @@ def _fetch_market_news(symbols):
                     "link": link,
                     "publisher": publisher,
                     "summary": summary,
+                    "thumbnail": thumb_url,
                     "published": pub_display,
                 }
             )
@@ -1588,3 +1894,110 @@ def news_view(request):
             "target_symbols": target_symbols,
         },
     )
+
+
+class _ArticleHTMLParser(HTMLParser):
+    SKIP_TAGS = {"script", "style", "noscript", "svg", "nav", "footer", "header", "aside"}
+
+    def __init__(self):
+        super().__init__()
+        self.skip_depth = 0
+        self.article_depth = 0
+        self.in_p = False
+        self.current_buf = []
+        self.article_paragraphs = []
+        self.all_paragraphs = []
+
+    def handle_starttag(self, tag, attrs):
+        tag = tag.lower()
+        if tag in self.SKIP_TAGS:
+            self.skip_depth += 1
+        elif tag == "article":
+            self.article_depth += 1
+        elif tag == "p" and self.skip_depth == 0:
+            self.in_p = True
+            self.current_buf = []
+
+    def handle_endtag(self, tag):
+        tag = tag.lower()
+        if tag in self.SKIP_TAGS and self.skip_depth > 0:
+            self.skip_depth -= 1
+        elif tag == "article" and self.article_depth > 0:
+            self.article_depth -= 1
+        elif tag == "p" and self.in_p:
+            self.in_p = False
+            text = re.sub(r"\s+", " ", html_unescape("".join(self.current_buf))).strip()
+            if len(text) >= 35:
+                self.all_paragraphs.append(text)
+                if self.article_depth > 0:
+                    self.article_paragraphs.append(text)
+            self.current_buf = []
+
+    def handle_data(self, data):
+        if self.in_p and self.skip_depth == 0:
+            self.current_buf.append(data)
+
+
+def _is_safe_public_url(url):
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    if host in {"localhost"} or host.endswith(".local"):
+        return False
+    try:
+        addr = socket.gethostbyname(host)
+        ip = ipaddress.ip_address(addr)
+        return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast)
+    except Exception:
+        return False
+
+
+def news_article_api(request):
+    url = (request.GET.get("url") or "").strip()
+    if not url or url == "#":
+        return JsonResponse({"paragraphs": [], "error": "No article URL provided"})
+
+    cache_key = ("article_body", url)
+    cached = _get_cached(cache_key, ttl=300)
+    if cached is not None:
+        return JsonResponse(cached)
+
+    if not _is_safe_public_url(url):
+        return JsonResponse({"paragraphs": [], "error": "Invalid or unsupported URL"})
+
+    try:
+        req = Request(
+            url,
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+                ),
+                "Accept": "text/html,application/xhtml+xml",
+            },
+        )
+        with urlopen(req, timeout=8) as resp:
+            raw = resp.read(1_200_000)
+            charset = resp.headers.get_content_charset() or "utf-8"
+            html_text = raw.decode(charset, errors="replace")
+
+        parser = _ArticleHTMLParser()
+        parser.feed(html_text)
+        chosen = parser.article_paragraphs if len(parser.article_paragraphs) >= 2 else parser.all_paragraphs
+
+        seen = set()
+        paragraphs = []
+        for p in chosen:
+            if p not in seen:
+                seen.add(p)
+                paragraphs.append(p)
+            if len(paragraphs) >= 40:
+                break
+
+        payload = {"paragraphs": paragraphs}
+        if paragraphs:
+            _set_cached(cache_key, payload)
+        return JsonResponse(payload)
+    except Exception as e:
+        return JsonResponse({"paragraphs": [], "error": str(e)})

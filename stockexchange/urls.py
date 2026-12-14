@@ -14,6 +14,8 @@ urlpatterns = [
     path("signals/alerts/<int:pk>/delete/", views.delete_price_alert, name="delete_price_alert"),
     path("trades/", views.trades_view, name="trades"),
     path("trades/add/", views.add_trade_view, name="add_trade"),
+    path("export/portfolio.csv", views.export_portfolio_csv, name="export_portfolio_csv"),
+    path("export/trades.csv", views.export_trades_csv, name="export_trades_csv"),
     path("compare/", views.compare_view, name="compare"),
     path("news/", views.news_view, name="news"),
     path("follow/", views.follow_company, name="follow_company"),
@@ -24,5 +26,7 @@ urlpatterns = [
     path("api/overview/", views.overview_api, name="overview_api"),
     path("api/followed/", views.followed_api, name="followed_api"),
     path("api/follow/toggle/", views.follow_toggle_api, name="follow_toggle_api"),
+    path("api/alerts/check/", views.check_alerts_api, name="check_alerts_api"),
     path("api/compare/", views.compare_api, name="compare_api"),
+    path("api/news/article/", views.news_article_api, name="news_article_api"),
 ]
