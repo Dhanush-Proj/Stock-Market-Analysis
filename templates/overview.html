@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <title>Overview - Top 10 Live Stocks</title>
+</head>
+
+<body class="bg-slate-100 text-slate-800 antialiased">
+
+  <div class="flex min-h-screen">
+    {% include "navbar.html" %}
+
+    <div class="flex-1 min-w-0 flex flex-col">
+      <header class="h-16 bg-white border-b border-slate-200 flex items-center justify-between gap-3 px-4 sm:px-6">
+        <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+          <button
+            type="button"
+            aria-label="Toggle sidebar"
+            class="md:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100 shrink-0 cursor-pointer"
+            onclick="window.toggleSidebar()"
+          >
+            <svg class="size-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+          <h1 class="text-base sm:text-xl font-semibold text-slate-800 truncate">Overview — Top 10 &amp; Live Market</h1>
+        </div>
+
+        <div class="flex items-center gap-2 sm:gap-4 shrink-0">
+          <span class="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full">
+            <span class="size-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            Live ({{ refresh_interval_seconds|default:5 }}s)
+          </span>
+          <span id="lastUpdated" class="hidden md:inline text-xs text-slate-500"></span>
+          <button
+            type="button"
+            id="refreshBtn"
+            class="px-2.5 sm:px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors cursor-pointer"
+          >
+            Refresh
+          </button>
+          {% include "topbar_account.html" %}
+        </div>
+      </header>
+
+      <main class="p-4 sm:p-6 space-y-4 sm:space-y-6">
+        {% if error %}
+          <div class="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-xl text-sm">
+            Unable to load live stock data: {{ error }}
+          </div>
+        {% endif %}
+
+        <!-- Top 10 Bar Charts -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+          <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
+            <h2 class="text-sm sm:text-base font-semibold mb-3 sm:mb-4">Top 10 Live Stock Prices (USD)</h2>
+            <div class="relative h-56 sm:h-72 w-full">
+              <canvas id="priceBarChart"></canvas>
+            </div>
+          </div>
+
+          <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
+            <h2 class="text-sm sm:text-base font-semibold mb-3 sm:mb-4">Top 10 Daily Change (%)</h2>
+            <div class="relative h-56 sm:h-72 w-full">
+              <canvas id="changeBarChart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
+          <h2 class="text-sm sm:text-base font-semibold mb-3 sm:mb-4">Top 10 Live Trading Volume</h2>
+          <div class="relative h-52 sm:h-64 w-full">
+            <canvas id="volumeBarChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Live Stocks List -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 sm:px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-3">
+              <h2 class="text-base font-semibold text-slate-800">Live Companies</h2>
+              <span id="loadedCountBadge" class="text-xs font-semibold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full">
+                0 loaded
+              </span>
+            </div>
+            <span class="text-xs text-slate-500">Scroll down or click Load More to expand</span>
+          </div>
+          <!-- Mobile Card View -->
+          <div id="liveStocksMobileList" class="md:hidden divide-y divide-slate-100"></div>
+          <!-- Desktop Table View -->
+          <div class="hidden md:block overflow-x-auto">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider border-b border-slate-200">
+                <tr>
+                  <th class="px-6 py-3 font-medium">#</th>
+                  <th class="px-6 py-3 font-medium">Stock</th>
+                  <th class="px-6 py-3 font-medium text-right">Live Price (USD)</th>
+                  <th class="px-6 py-3 font-medium text-right">Change</th>
+                  <th class="px-6 py-3 font-medium text-right">Day High</th>
+                  <th class="px-6 py-3 font-medium text-right">Day Low</th>
+                  <th class="px-6 py-3 font-medium text-right">Volume</th>
+                  <th class="px-6 py-3 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="liveStocksBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+          <div id="loadMoreSentinel" class="px-6 py-4 border-t border-slate-100 flex items-center justify-center gap-3 bg-slate-50/50">
+            <button
+              type="button"
+              id="loadMoreBtn"
+              class="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-semibold rounded-lg shadow-sm transition-colors cursor-pointer"
+            >
+              Load More Companies
+            </button>
+            <span id="loadMoreStatus" class="hidden text-xs text-slate-500">Loading more companies...</span>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  {{ stocks|json_script:"overview-stocks-data" }}
+  {{ followed_symbols|json_script:"overview-followed-symbols" }}
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    const csrfToken = "{{ csrf_token }}";
+    const stocksEl = document.getElementById('overview-stocks-data');
+    const followedEl = document.getElementById('overview-followed-symbols');
+    let currentStocks = stocksEl ? JSON.parse(stocksEl.textContent) : [];
+    const followedSymbols = new Set(followedEl ? JSON.parse(followedEl.textContent) : []);
+    let nextOffset = {{ next_offset|default:10 }};
+    let nextCursor = {{ next_cursor|default:0 }};
+    let hasMore = {{ has_more|yesno:"true,false" }};
+    const PAGE_LIMIT = 10;
+
+    const priceBarChart = new Chart(document.getElementById('priceBarChart').getContext('2d'), {
+      type: 'bar',
+      data: {
+        labels: [],
+        datasets: [{
+          label: 'Live Price (USD)',
+          data: [],
+          backgroundColor: 'rgba(37, 99, 235, 0.75)',
+          borderColor: 'rgba(37, 99, 235, 1)',
+          borderWidth: 1,
+          borderRadius: 6
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          y: {
+            beginAtZero: true,
+            title: { display: true, text: 'Price (USD)' }
+          }
+        }
+      }
+    });
+
+    const changeBarChart = new Chart(document.getElementById('changeBarChart').getContext('2d'), {
+      type: 'bar',
+      data: {
+        labels: [],
+        datasets: [{
+          label: 'Change (%)',
+          data: [],
+          backgroundColor: [],
+          borderColor: [],
+          borderWidth: 1,
+          borderRadius: 6
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          y: {
+            title: { display: true, text: 'Change (%)' }
+          }
+        }
+      }
+    });
+
+    const volumeBarChart = new Chart(document.getElementById('volumeBarChart').getContext('2d'), {
+      type: 'bar',
+      data: {
+        labels: [],
+        datasets: [{
+          label: 'Trading Volume',
+          data: [],
+          backgroundColor: 'rgba(15, 23, 42, 0.75)',
+          borderColor: 'rgba(15, 23, 42, 1)',
+          borderWidth: 1,
+          borderRadius: 6
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          y: {
+            beginAtZero: true,
+            title: { display: true, text: 'Shares' }
+          }
+        }
+      }
+    });
+
+    const BADGE_COLORS = [
+      'bg-blue-600', 'bg-indigo-600', 'bg-emerald-600',
+      'bg-violet-600', 'bg-amber-600', 'bg-cyan-600'
+    ];
+
+    function getIconColor(symbol) {
+      let hash = 0;
+      for (let i = 0; i < symbol.length; i++) {
+        hash = (hash * 31 + symbol.charCodeAt(i)) >>> 0;
+      }
+      return BADGE_COLORS[hash % BADGE_COLORS.length];
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function renderOverview(stocks) {
+      const top10 = stocks.slice(0, 10);
+      const labels = top10.map(s => s.symbol);
+      const prices = top10.map(s => s.price);
+      const changes = top10.map(s => s.change_pct);
+      const volumes = top10.map(s => s.volume);
+
+      priceBarChart.data.labels = labels;
+      priceBarChart.data.datasets[0].data = prices;
+      priceBarChart.update('none');
+
+      changeBarChart.data.labels = labels;
+      changeBarChart.data.datasets[0].data = changes;
+      changeBarChart.data.datasets[0].backgroundColor = changes.map(v =>
+        v >= 0 ? 'rgba(16, 185, 129, 0.75)' : 'rgba(244, 63, 94, 0.75)'
+      );
+      changeBarChart.data.datasets[0].borderColor = changes.map(v =>
+        v >= 0 ? 'rgba(16, 185, 129, 1)' : 'rgba(244, 63, 94, 1)'
+      );
+      changeBarChart.update('none');
+
+      volumeBarChart.data.labels = labels;
+      volumeBarChart.data.datasets[0].data = volumes;
+      volumeBarChart.update('none');
+
+      document.getElementById('loadedCountBadge').textContent = `${stocks.length} loaded`;
+
+      const tbody = document.getElementById('liveStocksBody');
+      const mobileList = document.getElementById('liveStocksMobileList');
+      if (!stocks.length) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="8" class="px-6 py-8 text-center text-slate-400">No live stock data available.</td>
+          </tr>
+        `;
+        mobileList.innerHTML = `
+          <div class="px-4 py-8 text-center text-sm text-slate-400">No live stock data available.</div>
+        `;
+        return;
+      }
+
+      const dashboardUrl = "{% url 'dashboard' %}";
+      mobileList.innerHTML = stocks.map((stock, idx) => {
+        const isUp = stock.change_pct >= 0;
+        const badgeClass = isUp
+          ? 'text-emerald-700 bg-emerald-50'
+          : 'text-rose-700 bg-rose-50';
+        const sign = isUp ? '+' : '';
+        const isFollowed = followedSymbols.has(stock.symbol);
+        const iconColor = getIconColor(stock.symbol);
+
+        return `
+          <div class="p-4 space-y-2.5">
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="size-10 rounded-xl ${iconColor} text-white flex items-center justify-center font-bold text-xs tracking-wider shrink-0">
+                  ${escapeHtml(stock.symbol.slice(0, 3))}
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs text-slate-400 font-medium">#${idx + 1}</span>
+                    <span class="text-sm font-bold text-slate-900">${escapeHtml(stock.symbol)}</span>
+                  </div>
+                  <p class="text-xs text-slate-500 truncate">${escapeHtml(stock.name)}</p>
+                </div>
+              </div>
+              <div class="text-right shrink-0">
+                <p class="text-base font-bold text-slate-900">$${Number(stock.price).toFixed(2)}</p>
+                <span class="inline-block px-2 py-0.5 rounded text-xs font-semibold ${badgeClass}">
+                  ${sign}${Number(stock.change).toFixed(2)} (${sign}${Number(stock.change_pct).toFixed(2)}%)
+                </span>
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-2 text-xs text-slate-500 pt-1">
+              <span>H: $${Number(stock.high).toFixed(2)} · L: $${Number(stock.low).toFixed(2)}</span>
+              <div class="inline-flex items-center gap-2.5">
+                <a
+                  href="${dashboardUrl}?ticker=${encodeURIComponent(stock.symbol)}"
+                  class="font-semibold text-blue-600 hover:text-blue-800"
+                >
+                  Chart
+                </a>
+                <button
+                  type="button"
+                  data-follow-symbol="${escapeHtml(stock.symbol)}"
+                  data-follow-name="${escapeHtml(stock.name)}"
+                  data-follow-price="${Number(stock.price).toFixed(2)}"
+                  class="follow-toggle-btn px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                    isFollowed
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
+                      : 'bg-blue-600 text-white border-blue-600 hover:bg-blue-700'
+                  }"
+                >
+                  ${isFollowed ? 'Following ✓' : '+ Follow'}
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+      tbody.innerHTML = stocks.map((stock, idx) => {
+        const isUp = stock.change_pct >= 0;
+        const badgeClass = isUp
+          ? 'text-emerald-700 bg-emerald-50'
+          : 'text-rose-700 bg-rose-50';
+        const sign = isUp ? '+' : '';
+        const isFollowed = followedSymbols.has(stock.symbol);
+        const iconColor = getIconColor(stock.symbol);
+
+        return `
+          <tr class="hover:bg-slate-50 transition-colors">
+            <td class="px-6 py-3.5 text-slate-400 font-medium">${idx + 1}</td>
+            <td class="px-6 py-3.5">
+              <div class="flex items-center gap-3">
+                <div class="size-9 rounded-xl ${iconColor} text-white flex items-center justify-center font-bold text-xs tracking-wider shrink-0">
+                  ${escapeHtml(stock.symbol.slice(0, 3))}
+                </div>
+                <div>
+                  <span class="text-sm font-bold text-slate-900">${escapeHtml(stock.symbol)}</span>
+                  <p class="text-xs text-slate-500">${escapeHtml(stock.name)}</p>
+                </div>
+              </div>
+            </td>
+            <td class="px-6 py-3.5 text-right font-semibold text-slate-900">$${Number(stock.price).toFixed(2)}</td>
+            <td class="px-6 py-3.5 text-right">
+              <span class="inline-block px-2 py-0.5 rounded text-xs font-semibold ${badgeClass}">
+                ${sign}${Number(stock.change).toFixed(2)} (${sign}${Number(stock.change_pct).toFixed(2)}%)
+              </span>
+            </td>
+            <td class="px-6 py-3.5 text-right text-slate-600">$${Number(stock.high).toFixed(2)}</td>
+            <td class="px-6 py-3.5 text-right text-slate-600">$${Number(stock.low).toFixed(2)}</td>
+            <td class="px-6 py-3.5 text-right text-slate-600">${Number(stock.volume).toLocaleString()}</td>
+            <td class="px-6 py-3.5 text-right">
+              <div class="inline-flex items-center gap-3">
+                <a
+                  href="${dashboardUrl}?ticker=${encodeURIComponent(stock.symbol)}"
+                  class="text-xs font-semibold text-blue-600 hover:text-blue-800"
+                >
+                  Chart
+                </a>
+                <button
+                  type="button"
+                  data-follow-symbol="${escapeHtml(stock.symbol)}"
+                  data-follow-name="${escapeHtml(stock.name)}"
+                  data-follow-price="${Number(stock.price).toFixed(2)}"
+                  class="follow-toggle-btn px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                    isFollowed
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
+                      : 'bg-blue-600 text-white border-blue-600 hover:bg-blue-700'
+                  }"
+                >
+                  ${isFollowed ? 'Following ✓' : '+ Follow'}
+                </button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      document.getElementById('lastUpdated').textContent =
+        `Updated ${new Date().toLocaleTimeString()}`;
+    }
+
+    let isRefreshing = false;
+    let isLoadingMore = false;
+
+    async function loadMoreCompanies() {
+      if (isLoadingMore || !hasMore) return;
+      isLoadingMore = true;
+
+      const loadMoreBtn = document.getElementById('loadMoreBtn');
+      const loadMoreStatus = document.getElementById('loadMoreStatus');
+      loadMoreBtn.classList.add('hidden');
+      loadMoreStatus.classList.remove('hidden');
+
+      try {
+        const seenSymbols = currentStocks.map(s => s.symbol).join(',');
+        const url = `/api/overview/?offset=${nextOffset}&limit=${PAGE_LIMIT}&cursor=${nextCursor}&exclude=${encodeURIComponent(seenSymbols)}`;
+        const res = await fetch(url, { cache: 'no-store' });
+        const data = await res.json();
+
+        if (Array.isArray(data.stocks) && data.stocks.length > 0) {
+          const existing = new Set(currentStocks.map(s => s.symbol));
+          const fresh = data.stocks.filter(s => !existing.has(s.symbol));
+          currentStocks = currentStocks.concat(fresh);
+          renderOverview(currentStocks);
+        }
+
+        if (typeof data.next_offset === 'number') nextOffset = data.next_offset;
+        if (typeof data.next_cursor === 'number') nextCursor = data.next_cursor;
+        if (typeof data.has_more === 'boolean') hasMore = data.has_more;
+      } catch (err) {
+        console.error('Failed to load more companies:', err);
+      } finally {
+        isLoadingMore = false;
+        loadMoreStatus.classList.add('hidden');
+        if (hasMore) {
+          loadMoreBtn.classList.remove('hidden');
+        } else {
+          loadMoreStatus.textContent = 'All available companies loaded';
+          loadMoreStatus.classList.remove('hidden');
+        }
+      }
+    }
+
+    async function refreshOverview(manual = false) {
+      if (isRefreshing) return;
+      if (!manual && document.hidden) return;
+
+      isRefreshing = true;
+      const btn = document.getElementById('refreshBtn');
+      if (manual) {
+        btn.disabled = true;
+        btn.textContent = 'Refreshing...';
+      }
+
+      try {
+        const symbols = currentStocks.map(s => s.symbol);
+        const url = symbols.length
+          ? `/api/overview/?symbols=${encodeURIComponent(symbols.join(','))}`
+          : '/api/overview/';
+        const res = await fetch(url, { cache: 'no-store' });
+        const data = await res.json();
+        if (Array.isArray(data.stocks) && data.stocks.length > 0) {
+          const updatedBySymbol = new Map(data.stocks.map(s => [s.symbol, s]));
+          currentStocks = currentStocks.map(s => updatedBySymbol.get(s.symbol) || s);
+          renderOverview(currentStocks);
+        }
+      } catch (err) {
+        console.error('Failed to refresh overview:', err);
+      } finally {
+        isRefreshing = false;
+        if (manual) {
+          btn.disabled = false;
+          btn.textContent = 'Refresh';
+        }
+      }
+    }
+
+    document.addEventListener('click', async (e) => {
+      const btn = e.target.closest('.follow-toggle-btn');
+      if (!btn) return;
+
+      const symbol = btn.dataset.followSymbol;
+      const name = btn.dataset.followName;
+      const price = btn.dataset.followPrice;
+      btn.disabled = true;
+
+      try {
+        const res = await fetch('/api/follow/toggle/', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': csrfToken,
+          },
+          body: JSON.stringify({ symbol, company_name: name, price }),
+        });
+
+        if (res.status === 401) {
+          const data = await res.json();
+          window.location.href = data.login_url || '/login/?next=/overview/';
+          return;
+        }
+
+        const data = await res.json();
+        if (res.ok && data.symbol) {
+          if (data.following) {
+            followedSymbols.add(data.symbol);
+          } else {
+            followedSymbols.delete(data.symbol);
+          }
+          renderOverview(currentStocks);
+        }
+      } catch (err) {
+        console.error('Failed to toggle follow:', err);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    renderOverview(currentStocks);
+    document.getElementById('refreshBtn').addEventListener('click', () => refreshOverview(true));
+    document.getElementById('loadMoreBtn').addEventListener('click', loadMoreCompanies);
+
+    const sentinel = document.getElementById('loadMoreSentinel');
+    if ('IntersectionObserver' in window && sentinel) {
+      const observer = new IntersectionObserver((entries) => {
+        if (entries.some(entry => entry.isIntersecting)) {
+          loadMoreCompanies();
+        }
+      }, { rootMargin: '200px' });
+      observer.observe(sentinel);
+    }
+
+    const refreshIntervalMs = Math.max(Number({{ refresh_interval_seconds|default:5 }}) || 5, 1) * 1000;
+    setInterval(() => refreshOverview(false), refreshIntervalMs);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshOverview(false);
+    });
+  </script>
+</body>
+
+</html>

@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <title>Compare Stocks - Stock Exchange</title>
+</head>
+
+<body class="bg-slate-100 text-slate-800 antialiased">
+
+  <div class="flex min-h-screen">
+    {% include "navbar.html" %}
+
+    <div class="flex-1 min-w-0 flex flex-col">
+      <header class="h-16 bg-white border-b border-slate-200 flex items-center justify-between gap-3 px-4 sm:px-6">
+        <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+          <button
+            type="button"
+            aria-label="Toggle sidebar"
+            class="md:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100 shrink-0 cursor-pointer"
+            onclick="window.toggleSidebar()"
+          >
+            <svg class="size-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+          <h1 class="text-base sm:text-xl font-semibold text-slate-800 truncate">Compare Stocks</h1>
+        </div>
+        <div class="flex items-center gap-2 sm:gap-4 shrink-0">
+          {% include "topbar_account.html" %}
+        </div>
+      </header>
+
+      <main class="p-4 sm:p-6 space-y-4 sm:space-y-6">
+        {% include "toast_messages.html" %}
+
+        <!-- Compare Controls -->
+        <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div class="relative w-full lg:w-80">
+              <label for="compareTickerInput" class="block text-xs font-medium text-slate-600 mb-1">Add Stock to Compare (up to 5)</label>
+              <div class="flex gap-2">
+                <input
+                  type="text"
+                  id="compareTickerInput"
+                  placeholder="Type symbol or company..."
+                  autocomplete="off"
+                  class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold uppercase focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <button
+                  type="button"
+                  id="addCompareBtn"
+                  class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shrink-0 cursor-pointer"
+                >
+                  Add
+                </button>
+              </div>
+              <ul
+                id="compareSearchDropdown"
+                class="hidden absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-60 overflow-y-auto z-50 divide-y divide-slate-100"
+              ></ul>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-3">
+              <div>
+                <label for="comparePeriod" class="block text-xs font-medium text-slate-600 mb-1">Period</label>
+                <select id="comparePeriod" class="px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-medium">
+                  <option value="1d" {% if period == '1d' %}selected{% endif %}>1 Day</option>
+                  <option value="5d" {% if period == '5d' %}selected{% endif %}>5 Days</option>
+                  <option value="1mo" {% if period == '1mo' %}selected{% endif %}>1 Month</option>
+                  <option value="1y" {% if period == '1y' %}selected{% endif %}>1 Year</option>
+                </select>
+              </div>
+
+              <div>
+                <span class="block text-xs font-medium text-slate-600 mb-1">Chart Metric</span>
+                <div class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+                  <button type="button" data-compare-mode="pct" class="compare-mode-btn px-3 py-1.5 rounded-md bg-white text-blue-600 shadow-sm cursor-pointer">
+                    % Return
+                  </button>
+                  <button type="button" data-compare-mode="price" class="compare-mode-btn px-3 py-1.5 rounded-md text-slate-600 cursor-pointer">
+                    Price ($)
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="selectedChips" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <!-- Comparison Line Chart -->
+        <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
+          <h2 class="text-sm sm:text-base font-semibold mb-3 sm:mb-4">Multi-Stock Comparison</h2>
+          <div class="relative h-64 sm:h-80 w-full">
+            <canvas id="compareChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Metrics Comparison Table -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 sm:px-6 py-4 border-b border-slate-200">
+            <h2 class="text-base font-semibold text-slate-800">Comparison Metrics</h2>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider border-b border-slate-200">
+                <tr>
+                  <th class="px-6 py-3 font-medium">Stock</th>
+                  <th class="px-6 py-3 font-medium text-right">Latest Price</th>
+                  <th class="px-6 py-3 font-medium text-right">Period Change</th>
+                  <th class="px-6 py-3 font-medium text-right">Period High</th>
+                  <th class="px-6 py-3 font-medium text-right">Period Low</th>
+                  <th class="px-6 py-3 font-medium text-right">Volume</th>
+                </tr>
+              </thead>
+              <tbody id="compareTableBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  {{ labels|json_script:"compare-labels" }}
+  {{ series|json_script:"compare-series" }}
+  {{ selected_symbols|json_script:"compare-selected" }}
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    const PALETTE = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#f43f5e'];
+    let compareLabels = JSON.parse(document.getElementById('compare-labels').textContent || '[]');
+    let compareSeries = JSON.parse(document.getElementById('compare-series').textContent || '[]');
+    let selectedSymbols = JSON.parse(document.getElementById('compare-selected').textContent || '[]');
+    let compareMode = 'pct';
+
+    const compareChart = new Chart(document.getElementById('compareChart').getContext('2d'), {
+      type: 'line',
+      data: { labels: [], datasets: [] },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { position: 'top' } },
+        scales: {
+          x: { ticks: { maxTicksLimit: 10 }, title: { display: true, text: 'Time' } },
+          y: { title: { display: true, text: 'Return (%)' } }
+        }
+      }
+    });
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function renderComparison() {
+      const chipsEl = document.getElementById('selectedChips');
+      chipsEl.innerHTML = selectedSymbols.map((sym, idx) => `
+        <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-800 border border-slate-200">
+          <span class="size-2.5 rounded-full" style="background:${PALETTE[idx % PALETTE.length]}"></span>
+          ${escapeHtml(sym)}
+          <button type="button" data-remove-sym="${escapeHtml(sym)}" class="text-slate-400 hover:text-rose-600 cursor-pointer">×</button>
+        </span>
+      `).join('');
+
+      compareChart.data.labels = compareLabels;
+      compareChart.data.datasets = compareSeries.map((item, idx) => ({
+        label: item.symbol,
+        data: compareMode === 'price' ? item.prices : item.pct_returns,
+        borderColor: PALETTE[idx % PALETTE.length],
+        backgroundColor: PALETTE[idx % PALETTE.length],
+        borderWidth: 2,
+        pointRadius: 1,
+        tension: 0.15,
+        spanGaps: true,
+      }));
+      compareChart.options.scales.y.title.text = compareMode === 'price' ? 'Price (USD)' : 'Return (%)';
+      compareChart.update('none');
+
+      const tbody = document.getElementById('compareTableBody');
+      if (!compareSeries.length) {
+        tbody.innerHTML = `<tr><td colspan="6" class="px-6 py-8 text-center text-slate-400">Add tickers above to compare stocks.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = compareSeries.map((item, idx) => {
+        const isUp = item.change_pct >= 0;
+        const badgeClass = isUp ? 'text-emerald-700 bg-emerald-50' : 'text-rose-700 bg-rose-50';
+        const sign = isUp ? '+' : '';
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="px-6 py-3.5 font-bold text-slate-900">
+              <span class="inline-block size-2.5 rounded-full mr-2" style="background:${PALETTE[idx % PALETTE.length]}"></span>
+              ${escapeHtml(item.symbol)}
+            </td>
+            <td class="px-6 py-3.5 text-right font-semibold">$${Number(item.latest_price).toFixed(2)}</td>
+            <td class="px-6 py-3.5 text-right">
+              <span class="px-2 py-0.5 rounded text-xs font-semibold ${badgeClass}">${sign}${Number(item.change_pct).toFixed(2)}%</span>
+            </td>
+            <td class="px-6 py-3.5 text-right text-slate-600">$${Number(item.high).toFixed(2)}</td>
+            <td class="px-6 py-3.5 text-right text-slate-600">$${Number(item.low).toFixed(2)}</td>
+            <td class="px-6 py-3.5 text-right text-slate-600">${Number(item.volume).toLocaleString()}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function fetchComparison() {
+      if (!selectedSymbols.length) {
+        compareLabels = [];
+        compareSeries = [];
+        renderComparison();
+        return;
+      }
+      const period = document.getElementById('comparePeriod').value;
+      const res = await fetch(`/api/compare/?tickers=${encodeURIComponent(selectedSymbols.join(','))}&period=${encodeURIComponent(period)}`);
+      const data = await res.json();
+      compareLabels = data.labels || [];
+      compareSeries = data.series || [];
+      renderComparison();
+    }
+
+    function addTicker(sym) {
+      const clean = (sym || '').trim().toUpperCase();
+      if (!clean || selectedSymbols.includes(clean) || selectedSymbols.length >= 5) return;
+      selectedSymbols.push(clean);
+      document.getElementById('compareTickerInput').value = '';
+      fetchComparison();
+    }
+
+    document.getElementById('addCompareBtn').addEventListener('click', () => {
+      addTicker(document.getElementById('compareTickerInput').value);
+    });
+    document.getElementById('comparePeriod').addEventListener('change', fetchComparison);
+    document.getElementById('selectedChips').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-remove-sym]');
+      if (!btn) return;
+      selectedSymbols = selectedSymbols.filter(s => s !== btn.dataset.removeSym);
+      fetchComparison();
+    });
+    document.querySelectorAll('.compare-mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        compareMode = btn.dataset.compareMode;
+        document.querySelectorAll('.compare-mode-btn').forEach(b => {
+          const active = b.dataset.compareMode === compareMode;
+          b.classList.toggle('bg-white', active);
+          b.classList.toggle('text-blue-600', active);
+          b.classList.toggle('shadow-sm', active);
+          b.classList.toggle('text-slate-600', !active);
+        });
+        renderComparison();
+      });
+    });
+
+    const cInput = document.getElementById('compareTickerInput');
+    const cDrop = document.getElementById('compareSearchDropdown');
+    let cTimer = null;
+    cInput.addEventListener('input', () => {
+      clearTimeout(cTimer);
+      const q = cInput.value.trim();
+      if (q.length < 2) { cDrop.classList.add('hidden'); return; }
+      cTimer = setTimeout(async () => {
+        const res = await fetch(`/api/search/?q=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        cDrop.innerHTML = (data.results || []).map(item => `
+          <li data-symbol="${escapeHtml(item.symbol)}" class="px-3 py-2 hover:bg-blue-50 cursor-pointer flex justify-between text-xs">
+            <span class="truncate font-medium text-slate-800">${escapeHtml(item.name || item.symbol)}</span>
+            <span class="font-bold text-blue-600">${escapeHtml(item.symbol)}</span>
+          </li>
+        `).join('') || '<li class="px-3 py-2 text-xs text-slate-400">No matches</li>';
+        cDrop.classList.remove('hidden');
+      }, 250);
+    });
+    cDrop.addEventListener('click', (e) => {
+      const li = e.target.closest('li[data-symbol]');
+      if (!li) return;
+      cDrop.classList.add('hidden');
+      addTicker(li.dataset.symbol);
+    });
+
+    renderComparison();
+  </script>
+</body>
+
+</html>

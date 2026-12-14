@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <title>Market News - Stock Exchange</title>
+</head>
+
+<body class="bg-slate-100 text-slate-800 antialiased">
+
+  <div class="flex min-h-screen">
+    {% include "navbar.html" %}
+
+    <div class="flex-1 min-w-0 flex flex-col">
+      <header class="h-16 bg-white border-b border-slate-200 flex items-center justify-between gap-3 px-4 sm:px-6">
+        <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+          <button
+            type="button"
+            aria-label="Toggle sidebar"
+            class="md:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100 shrink-0 cursor-pointer"
+            onclick="window.toggleSidebar()"
+          >
+            <svg class="size-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+          <h1 class="text-base sm:text-xl font-semibold text-slate-800 truncate">Market News</h1>
+        </div>
+        <div class="flex items-center gap-2 sm:gap-4 shrink-0">
+          {% include "topbar_account.html" %}
+        </div>
+      </header>
+
+      <main class="p-4 sm:p-6 space-y-4 sm:space-y-6">
+        {% include "toast_messages.html" %}
+
+        <!-- Filter by Followed Ticker or Search -->
+        <div class="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <a
+              href="{% url 'news' %}"
+              class="px-3 py-1.5 rounded-full text-xs font-semibold border {% if not active_symbol %}bg-blue-600 text-white border-blue-600{% else %}bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100{% endif %}"
+            >
+              All Feed
+            </a>
+            {% for sym in followed_symbols %}
+              <a
+                href="{% url 'news' %}?symbol={{ sym|urlencode }}"
+                class="px-3 py-1.5 rounded-full text-xs font-semibold border {% if active_symbol == sym %}bg-blue-600 text-white border-blue-600{% else %}bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100{% endif %}"
+              >
+                {{ sym }}
+              </a>
+            {% endfor %}
+          </div>
+
+          <form method="get" action="{% url 'news' %}" class="flex items-center gap-2">
+            <input
+              type="text"
+              name="symbol"
+              value="{{ active_symbol }}"
+              placeholder="Filter ticker..."
+              class="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold uppercase focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+            <button
+              type="submit"
+              class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg cursor-pointer"
+            >
+              Filter
+            </button>
+          </form>
+        </div>
+
+        <!-- News Articles -->
+        {% if articles %}
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+            {% for article in articles %}
+              <article class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between gap-3 hover:border-blue-300 transition-colors">
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between gap-2 text-xs">
+                    <div class="flex items-center gap-2">
+                      <span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-bold">{{ article.symbol }}</span>
+                      <span class="text-slate-500 font-medium">{{ article.publisher }}</span>
+                    </div>
+                    {% if article.published %}
+                      <span class="text-slate-400">{{ article.published }}</span>
+                    {% endif %}
+                  </div>
+
+                  <h2 class="text-sm sm:text-base font-semibold text-slate-900 leading-snug">
+                    <a href="{{ article.link }}" target="_blank" rel="noopener noreferrer" class="hover:text-blue-600">
+                      {{ article.title }}
+                    </a>
+                  </h2>
+
+                  {% if article.summary %}
+                    <p class="text-xs text-slate-600 line-clamp-3">{{ article.summary }}</p>
+                  {% endif %}
+                </div>
+
+                <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+                  <a href="{% url 'dashboard' %}?ticker={{ article.symbol|urlencode }}" class="font-semibold text-slate-600 hover:text-slate-900">
+                    Open {{ article.symbol }} Chart
+                  </a>
+                  <a href="{{ article.link }}" target="_blank" rel="noopener noreferrer" class="font-semibold text-blue-600 hover:text-blue-800">
+                    Read Article ↗
+                  </a>
+                </div>
+              </article>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="bg-white p-8 rounded-xl border border-slate-200 text-center text-sm text-slate-400">
+            No recent news headlines found for the selected ticker(s).
+          </div>
+        {% endif %}
+      </main>
+    </div>
+  </div>
+
+</body>
+
+</html>

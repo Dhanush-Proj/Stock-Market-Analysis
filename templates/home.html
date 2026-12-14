@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <title>Home - Followed Companies &amp; Gain/Loss</title>
+</head>
+
+<body class="bg-slate-100 text-slate-800 antialiased">
+
+  <div class="flex min-h-screen">
+    {% include "navbar.html" %}
+
+    <div class="flex-1 min-w-0 flex flex-col">
+      <header class="h-16 bg-white border-b border-slate-200 flex items-center justify-between gap-3 px-4 sm:px-6">
+        <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+          <button
+            type="button"
+            aria-label="Toggle sidebar"
+            class="md:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100 shrink-0 cursor-pointer"
+            onclick="window.toggleSidebar()"
+          >
+            <svg class="size-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+          <h1 class="text-base sm:text-xl font-semibold text-slate-800 truncate">My Followed Companies</h1>
+        </div>
+
+        <div class="flex items-center gap-2 sm:gap-4 shrink-0">
+          <span class="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full">
+            <span class="size-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            Live ({{ refresh_interval_seconds|default:5 }}s)
+          </span>
+          <span id="lastUpdated" class="hidden md:inline text-xs text-slate-500"></span>
+          {% include "topbar_account.html" %}
+        </div>
+      </header>
+
+      <main class="p-4 sm:p-6 space-y-4 sm:space-y-6">
+        {% include "toast_messages.html" %}
+
+        <!-- Summary KPI Cards -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
+          <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
+            <p class="text-xs sm:text-sm font-medium text-slate-500">Total Gain / Loss</p>
+            <p id="kpi-total-gain-loss" class="text-lg sm:text-2xl font-bold mt-1 sm:mt-2 {% if summary.total_gain_loss >= 0 %}text-emerald-600{% else %}text-rose-600{% endif %}">
+              {% if summary.total_gain_loss >= 0 %}+{% endif %}${{ summary.total_gain_loss|floatformat:2 }}
+            </p>
+            <p id="kpi-total-gain-loss-pct" class="text-[11px] sm:text-xs font-semibold mt-1 {% if summary.total_gain_loss_pct >= 0 %}text-emerald-600{% else %}text-rose-600{% endif %}">
+              {% if summary.total_gain_loss_pct >= 0 %}+{% endif %}{{ summary.total_gain_loss_pct|floatformat:2 }}% overall
+            </p>
+          </div>
+
+          <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
+            <p class="text-xs sm:text-sm font-medium text-slate-500">Current Value</p>
+            <p id="kpi-total-current" class="text-lg sm:text-2xl font-bold mt-1 sm:mt-2 text-slate-900">
+              ${{ summary.total_current_value|floatformat:2 }}
+            </p>
+            <p class="text-[11px] sm:text-xs text-slate-400 mt-1">Live valuation</p>
+          </div>
+
+          <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
+            <p class="text-xs sm:text-sm font-medium text-slate-500">Entry Cost</p>
+            <p id="kpi-total-invested" class="text-lg sm:text-2xl font-bold mt-1 sm:mt-2 text-slate-900">
+              ${{ summary.total_invested|floatformat:2 }}
+            </p>
+            <p class="text-[11px] sm:text-xs text-slate-400 mt-1">Basis cost</p>
+          </div>
+
+          <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
+            <p class="text-xs sm:text-sm font-medium text-slate-500">Followed</p>
+            <p id="kpi-count" class="text-lg sm:text-2xl font-bold mt-1 sm:mt-2 text-slate-900">{{ summary.count }}</p>
+            <p class="text-[11px] sm:text-xs text-slate-400 mt-1">Active firms</p>
+          </div>
+        </div>
+
+        <!-- Follow a Company / Firm Form -->
+        <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-base font-semibold text-slate-800">Follow a Company or Firm</h2>
+              <p class="text-xs text-slate-500">Search by company name or ticker. Leave Entry Price blank to use the live market price.</p>
+            </div>
+          </div>
+
+          <form method="post" action="{% url 'follow_company' %}" class="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+            {% csrf_token %}
+            <input type="hidden" name="company_name" id="companyNameInput" value="">
+
+            <div class="md:col-span-5 relative">
+              <label for="followTickerInput" class="block text-xs font-medium text-slate-600 mb-1">Company / Ticker</label>
+              <input
+                type="text"
+                name="symbol"
+                id="followTickerInput"
+                placeholder="Search e.g. Apple, AAPL, Tesla..."
+                autocomplete="off"
+                required
+                class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <ul
+                id="followSearchDropdown"
+                class="hidden absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-60 overflow-y-auto z-50 divide-y divide-slate-100"
+              ></ul>
+            </div>
+
+            <div class="md:col-span-2">
+              <label for="sharesInput" class="block text-xs font-medium text-slate-600 mb-1">Shares</label>
+              <input
+                type="number"
+                name="shares"
+                id="sharesInput"
+                step="0.0001"
+                min="0.0001"
+                value="1"
+                required
+                class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+
+            <div class="md:col-span-3">
+              <label for="entryPriceInput" class="block text-xs font-medium text-slate-600 mb-1">Entry Price (USD, optional)</label>
+              <input
+                type="number"
+                name="entry_price"
+                id="entryPriceInput"
+                step="0.01"
+                min="0.01"
+                placeholder="Auto live price"
+                class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+
+            <div class="md:col-span-2">
+              <button
+                type="submit"
+                class="w-full py-2 px-4 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg shadow-sm transition-colors cursor-pointer"
+              >
+                Follow Firm
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Top 10 Company Badges (Quick Follow) -->
+        <div class="space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-base font-semibold text-slate-800">Top 10 Companies</h2>
+            <span class="text-xs text-slate-500">Tap Follow on any company badge to track it</span>
+          </div>
+          <div id="top10BadgesGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3"></div>
+        </div>
+
+        <!-- Followed Icon Badges + Best Place to Buy / Sell Side-by-Side -->
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-6 items-start">
+          <div class="xl:col-span-7 space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-base font-semibold text-slate-800">Followed Badges</h2>
+              <span class="text-xs text-slate-500">Live price, total gain/loss &amp; follow status</span>
+            </div>
+            <div id="followedBadgesGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4"></div>
+          </div>
+
+          <aside class="xl:col-span-5 bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h2 class="text-base font-semibold text-slate-800">Where to Buy or Sell</h2>
+                <p class="text-[11px] text-slate-500">Recommended platforms &amp; sites for each followed asset</p>
+              </div>
+              <span class="text-[11px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full shrink-0">Platforms</span>
+            </div>
+            <div id="buySellSignalsList" class="divide-y divide-slate-100"></div>
+          </aside>
+        </div>
+
+        <!-- Individual Performance Overview Line Charts per Followed Company -->
+        <div class="space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm sm:text-base font-semibold text-slate-800">Total Gain / Loss by Followed Company (USD)</h2>
+              <p class="text-xs text-slate-500">Each company has its own chart starting from the time you followed it</p>
+            </div>
+            <div class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+              <button
+                type="button"
+                data-chart-mode="price"
+                class="chart-mode-btn px-2.5 py-1 rounded-md bg-white text-blue-600 shadow-sm cursor-pointer"
+              >
+                Price ($)
+              </button>
+              <button
+                type="button"
+                data-chart-mode="gain_loss"
+                class="chart-mode-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 cursor-pointer"
+              >
+                Gain / Loss ($)
+              </button>
+            </div>
+          </div>
+          <div id="followedChartsGrid" class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6"></div>
+        </div>
+
+        <!-- Followed Companies Table -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 sm:px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-base font-semibold text-slate-800">Followed Firms Performance</h2>
+            <span class="text-xs text-slate-500">Updates automatically every 5s</span>
+          </div>
+
+          <!-- Mobile Card View -->
+          <div id="followedMobileList" class="md:hidden divide-y divide-slate-100"></div>
+
+          <!-- Desktop Table View -->
+          <div class="hidden md:block overflow-x-auto">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider border-b border-slate-200">
+                <tr>
+                  <th class="px-6 py-3 font-medium">Company</th>
+                  <th class="px-6 py-3 font-medium text-right">Shares</th>
+                  <th class="px-6 py-3 font-medium text-right">Entry Price</th>
+                  <th class="px-6 py-3 font-medium text-right">Live Price</th>
+                  <th class="px-6 py-3 font-medium text-right">Current Value</th>
+                  <th class="px-6 py-3 font-medium text-right">Total Gain / Loss</th>
+                  <th class="px-6 py-3 font-medium text-center">Signal</th>
+                  <th class="px-6 py-3 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="followedTableBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  {{ companies|json_script:"followed-companies-data" }}
+  {{ summary|json_script:"followed-summary-data" }}
+  {{ top_10|json_script:"home-top10-data" }}
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    const csrfToken = "{{ csrf_token }}";
+    const dashboardUrl = "{% url 'dashboard' %}";
+
+    const companiesEl = document.getElementById('followed-companies-data');
+    const summaryEl = document.getElementById('followed-summary-data');
+    const top10El = document.getElementById('home-top10-data');
+    let currentCompanies = companiesEl ? JSON.parse(companiesEl.textContent) : [];
+    let currentSummary = summaryEl ? JSON.parse(summaryEl.textContent) : {};
+    let currentTop10 = top10El ? JSON.parse(top10El.textContent) : [];
+
+    let chartMode = 'price';
+    const companyCharts = new Map();
+    const LINE_PALETTE = [
+      { border: 'rgba(37, 99, 235, 1)', bg: 'rgba(37, 99, 235, 0.16)' },
+      { border: 'rgba(16, 185, 129, 1)', bg: 'rgba(16, 185, 129, 0.16)' },
+      { border: 'rgba(245, 158, 11, 1)', bg: 'rgba(245, 158, 11, 0.16)' },
+      { border: 'rgba(139, 92, 246, 1)', bg: 'rgba(139, 92, 246, 0.16)' },
+      { border: 'rgba(244, 63, 94, 1)', bg: 'rgba(244, 63, 94, 0.16)' },
+      { border: 'rgba(6, 182, 212, 1)', bg: 'rgba(6, 182, 212, 0.16)' },
+      { border: 'rgba(236, 72, 153, 1)', bg: 'rgba(236, 72, 153, 0.16)' },
+      { border: 'rgba(234, 88, 12, 1)', bg: 'rgba(234, 88, 12, 0.16)' },
+      { border: 'rgba(20, 184, 166, 1)', bg: 'rgba(20, 184, 166, 0.16)' },
+      { border: 'rgba(79, 70, 229, 1)', bg: 'rgba(79, 70, 229, 0.16)' },
+    ];
+
+    function formatChartTime(ms, includeDate) {
+      const d = new Date(ms);
+      if (includeDate) {
+        return d.toLocaleString([], {
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+      }
+      return d.toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+    }
+
+    document.querySelectorAll('.chart-mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        chartMode = btn.dataset.chartMode;
+        document.querySelectorAll('.chart-mode-btn').forEach((b) => {
+          const active = b.dataset.chartMode === chartMode;
+          b.classList.toggle('bg-white', active);
+          b.classList.toggle('text-blue-600', active);
+          b.classList.toggle('shadow-sm', active);
+          b.classList.toggle('text-slate-600', !active);
+        });
+        renderPortfolio(currentCompanies, currentSummary);
+      });
+    });
+
+    const BADGE_COLORS = [
+      'bg-blue-600', 'bg-indigo-600', 'bg-emerald-600',
+      'bg-violet-600', 'bg-amber-600', 'bg-cyan-600'
+    ];
+
+    function getIconColor(symbol) {
+      let hash = 0;
+      for (let i = 0; i < symbol.length; i++) {
+        hash = (hash * 31 + symbol.charCodeAt(i)) >>> 0;
+      }
+      return BADGE_COLORS[hash % BADGE_COLORS.length];
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function renderTop10Badges(top10, followedCompanies) {
+      const grid = document.getElementById('top10BadgesGrid');
+      if (!grid) return;
+
+      if (!top10 || !top10.length) {
+        grid.innerHTML = `
+          <div class="col-span-full bg-white p-4 rounded-xl border border-dashed border-slate-300 text-center text-xs text-slate-400">
+            Top 10 live quotes unavailable right now.
+          </div>
+        `;
+        return;
+      }
+
+      const followedSet = new Set(followedCompanies.map(c => c.symbol));
+      grid.innerHTML = top10.map(stock => {
+        const isUp = stock.change_pct >= 0;
+        const badgeClass = isUp
+          ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+          : 'text-rose-700 bg-rose-50 border-rose-200';
+        const sign = isUp ? '+' : '';
+        const isFollowed = followedSet.has(stock.symbol);
+        const iconColor = getIconColor(stock.symbol);
+
+        return `
+          <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between gap-3">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="size-9 rounded-xl ${iconColor} text-white flex items-center justify-center font-bold text-xs tracking-wider shrink-0">
+                  ${escapeHtml(stock.symbol.slice(0, 3))}
+                </div>
+                <div class="min-w-0">
+                  <p class="text-sm font-bold text-slate-900">${escapeHtml(stock.symbol)}</p>
+                  <p class="text-[11px] text-slate-500 truncate">${escapeHtml(stock.name)}</p>
+                </div>
+              </div>
+              <div class="text-right shrink-0">
+                <p class="text-sm font-bold text-slate-900">$${Number(stock.price).toFixed(2)}</p>
+                <span class="inline-block px-1.5 py-0.5 rounded border text-[10px] font-semibold ${badgeClass}">
+                  ${sign}${Number(stock.change_pct).toFixed(2)}%
+                </span>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+              <a
+                href="${dashboardUrl}?ticker=${encodeURIComponent(stock.symbol)}"
+                class="text-[11px] font-semibold text-blue-600 hover:text-blue-800"
+              >
+                Chart →
+              </a>
+              <button
+                type="button"
+                data-follow-symbol="${escapeHtml(stock.symbol)}"
+                data-follow-name="${escapeHtml(stock.name)}"
+                data-follow-price="${Number(stock.price).toFixed(2)}"
+                class="home-follow-toggle-btn px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                  isFollowed
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
+                    : 'bg-blue-600 text-white border-blue-600 hover:bg-blue-700'
+                }"
+              >
+                ${isFollowed ? 'Following ✓' : '+ Follow'}
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderPortfolio(companies, summary) {
+      renderTop10Badges(currentTop10, companies);
+      const totalGain = Number(summary.total_gain_loss || 0);
+      const totalGainPct = Number(summary.total_gain_loss_pct || 0);
+      const isTotalUp = totalGain >= 0;
+      const totalSign = isTotalUp ? '+' : '-';
+
+      const totalGainEl = document.getElementById('kpi-total-gain-loss');
+      totalGainEl.textContent = `${totalSign}$${Math.abs(totalGain).toFixed(2)}`;
+      totalGainEl.className = `text-lg sm:text-2xl font-bold mt-1 sm:mt-2 ${isTotalUp ? 'text-emerald-600' : 'text-rose-600'}`;
+
+      const totalPctEl = document.getElementById('kpi-total-gain-loss-pct');
+      totalPctEl.textContent = `${isTotalUp ? '+' : ''}${totalGainPct.toFixed(2)}% overall`;
+      totalPctEl.className = `text-xs font-semibold mt-1 ${isTotalUp ? 'text-emerald-600' : 'text-rose-600'}`;
+
+      document.getElementById('kpi-total-current').textContent =
+        `$${Number(summary.total_current_value || 0).toFixed(2)}`;
+      document.getElementById('kpi-total-invested').textContent =
+        `$${Number(summary.total_invested || 0).toFixed(2)}`;
+      document.getElementById('kpi-count').textContent = summary.count ?? companies.length;
+
+      const tbody = document.getElementById('followedTableBody');
+      const mobileList = document.getElementById('followedMobileList');
+      const badgesGrid = document.getElementById('followedBadgesGrid');
+      const signalsList = document.getElementById('buySellSignalsList');
+
+      function getSignalClasses(action) {
+        if (action === 'BUY') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        if (action === 'SELL') return 'bg-rose-50 text-rose-700 border-rose-200';
+        return 'bg-slate-100 text-slate-700 border-slate-200';
+      }
+
+      if (!companies.length) {
+        badgesGrid.innerHTML = `
+          <div class="col-span-full bg-white p-6 rounded-xl border border-dashed border-slate-300 text-center text-sm text-slate-400">
+            No followed firms yet. Search above or click Follow on the Overview page.
+          </div>
+        `;
+        signalsList.innerHTML = `
+          <div class="py-6 text-center text-xs text-slate-400">
+            Follow a company to see where you can buy or sell it.
+          </div>
+        `;
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="8" class="px-6 py-8 text-center text-slate-400">
+              You are not following any companies yet. Search above to follow your first company or firm.
+            </td>
+          </tr>
+        `;
+        mobileList.innerHTML = `
+          <div class="px-4 py-8 text-center text-sm text-slate-400">
+            You are not following any companies yet. Search above to follow your first company or firm.
+          </div>
+        `;
+      } else {
+        signalsList.innerHTML = companies.map(c => {
+          const sig = c.signal || { action: 'HOLD', buy_price: c.entry_price, sell_price: c.current_price, reason: '' };
+          const sigClasses = getSignalClasses(sig.action);
+          const iconColor = getIconColor(c.symbol);
+          const platforms = c.platforms || [];
+          const market = c.market || 'Market';
+
+          return `
+            <div class="py-3 first:pt-1 last:pb-1 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <div class="size-8 rounded-lg ${iconColor} text-white flex items-center justify-center font-bold text-[11px] shrink-0">
+                    ${escapeHtml(c.symbol.slice(0, 3))}
+                  </div>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                      <span class="text-sm font-bold text-slate-900">${escapeHtml(c.symbol)}</span>
+                      <span class="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">${escapeHtml(market)}</span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 truncate">${escapeHtml(c.company_name)} · $${Number(c.current_price).toFixed(2)}</p>
+                  </div>
+                </div>
+                <span class="px-2 py-0.5 rounded-full border text-[11px] font-bold shrink-0 ${sigClasses}" title="${escapeHtml(sig.reason)}">
+                  ${escapeHtml(sig.action)}
+                </span>
+              </div>
+
+              <div class="flex flex-wrap gap-1.5">
+                ${platforms.map(p => `
+                  <a
+                    href="${escapeHtml(p.url)}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-700 text-xs font-medium text-slate-700 transition-colors"
+                  >
+                    ${escapeHtml(p.name)}
+                    <span class="text-[10px] text-slate-400">↗</span>
+                  </a>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        }).join('');
+        badgesGrid.innerHTML = companies.map(c => {
+          const isUp = c.gain_loss >= 0;
+          const badgeClass = isUp ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : 'text-rose-700 bg-rose-50 border-rose-200';
+          const sign = isUp ? '+' : '-';
+          const pctSign = c.gain_loss_pct >= 0 ? '+' : '';
+          const iconColor = getIconColor(c.symbol);
+
+          return `
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="size-10 rounded-xl ${iconColor} text-white flex items-center justify-center font-bold text-xs tracking-wider shrink-0">
+                  ${escapeHtml(c.symbol.slice(0, 3))}
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-sm font-bold text-slate-900">${escapeHtml(c.symbol)}</span>
+                    <span class="text-xs font-semibold text-slate-700">$${Number(c.current_price).toFixed(2)}</span>
+                  </div>
+                  <p class="text-xs text-slate-500 truncate">${escapeHtml(c.company_name)}</p>
+                  <span class="inline-block mt-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold ${badgeClass}">
+                    ${sign}$${Math.abs(Number(c.gain_loss)).toFixed(2)} (${pctSign}${Number(c.gain_loss_pct).toFixed(2)}%)
+                  </span>
+                </div>
+              </div>
+
+              <div class="flex flex-col items-end gap-1.5 shrink-0">
+                <form method="post" action="/follow/${c.id}/remove/">
+                  <input type="hidden" name="csrfmiddlewaretoken" value="${escapeHtml(csrfToken)}">
+                  <button
+                    type="submit"
+                    class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 transition-colors cursor-pointer"
+                    title="Click to unfollow"
+                  >
+                    Following ✓
+                  </button>
+                </form>
+                <a
+                  href="${dashboardUrl}?ticker=${encodeURIComponent(c.symbol)}"
+                  class="text-[11px] font-semibold text-blue-600 hover:text-blue-800"
+                >
+                  Chart →
+                </a>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        mobileList.innerHTML = companies.map(c => {
+          const isUp = c.gain_loss >= 0;
+          const badgeClass = isUp ? 'text-emerald-700 bg-emerald-50' : 'text-rose-700 bg-rose-50';
+          const sign = isUp ? '+' : '-';
+          const pctSign = c.gain_loss_pct >= 0 ? '+' : '';
+          const sig = c.signal || { action: 'HOLD', buy_price: c.entry_price, sell_price: c.current_price };
+          const sigClasses = getSignalClasses(sig.action);
+
+          return `
+            <div class="p-4 space-y-2.5">
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-xs font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded">${escapeHtml(c.symbol)}</span>
+                    <span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${sigClasses}">${escapeHtml(sig.action)}</span>
+                  </div>
+                  <p class="text-sm font-semibold text-slate-800 truncate mt-1">${escapeHtml(c.company_name)}</p>
+                </div>
+                <div class="text-right shrink-0">
+                  <p class="text-base font-bold text-slate-900">$${Number(c.current_price).toFixed(2)}</p>
+                  <span class="inline-block px-2 py-0.5 rounded text-xs font-semibold ${badgeClass}">
+                    ${sign}$${Math.abs(Number(c.gain_loss)).toFixed(2)} (${pctSign}${Number(c.gain_loss_pct).toFixed(2)}%)
+                  </span>
+                </div>
+              </div>
+              <div class="flex items-center justify-between text-xs text-slate-500 pt-1">
+                <span>Buy ≤ $${Number(sig.buy_price).toFixed(2)} · Sell ≥ $${Number(sig.sell_price).toFixed(2)}</span>
+                <div class="inline-flex items-center gap-3">
+                  <a href="${dashboardUrl}?ticker=${encodeURIComponent(c.symbol)}" class="font-semibold text-blue-600">Chart</a>
+                  <form method="post" action="/follow/${c.id}/remove/" class="inline">
+                    <input type="hidden" name="csrfmiddlewaretoken" value="${escapeHtml(csrfToken)}">
+                    <button type="submit" class="font-semibold text-rose-600 cursor-pointer">Unfollow</button>
+                  </form>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        tbody.innerHTML = companies.map(c => {
+          const isUp = c.gain_loss >= 0;
+          const badgeClass = isUp ? 'text-emerald-700 bg-emerald-50' : 'text-rose-700 bg-rose-50';
+          const sign = isUp ? '+' : '-';
+          const pctSign = c.gain_loss_pct >= 0 ? '+' : '';
+          const sig = c.signal || { action: 'HOLD', buy_price: c.entry_price, sell_price: c.current_price, reason: '' };
+          const sigClasses = getSignalClasses(sig.action);
+
+          return `
+            <tr class="hover:bg-slate-50 transition-colors">
+              <td class="px-6 py-3.5">
+                <div class="flex items-center gap-2.5">
+                  <span class="text-xs font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded">${escapeHtml(c.symbol)}</span>
+                  <span class="font-medium text-slate-800">${escapeHtml(c.company_name)}</span>
+                </div>
+              </td>
+              <td class="px-6 py-3.5 text-right text-slate-700">${Number(c.shares)}</td>
+              <td class="px-6 py-3.5 text-right text-slate-600">$${Number(c.entry_price).toFixed(2)}</td>
+              <td class="px-6 py-3.5 text-right font-semibold text-slate-900">$${Number(c.current_price).toFixed(2)}</td>
+              <td class="px-6 py-3.5 text-right text-slate-700">$${Number(c.current_value).toFixed(2)}</td>
+              <td class="px-6 py-3.5 text-right">
+                <span class="inline-block px-2 py-0.5 rounded text-xs font-semibold ${badgeClass}">
+                  ${sign}$${Math.abs(Number(c.gain_loss)).toFixed(2)} (${pctSign}${Number(c.gain_loss_pct).toFixed(2)}%)
+                </span>
+              </td>
+              <td class="px-6 py-3.5 text-center">
+                <span class="inline-block px-2.5 py-0.5 rounded-full border text-xs font-bold ${sigClasses}" title="${escapeHtml(sig.reason)}">
+                  ${escapeHtml(sig.action)}
+                </span>
+                <p class="text-[11px] text-slate-400 mt-0.5">Buy ≤ $${Number(sig.buy_price).toFixed(2)} · Sell ≥ $${Number(sig.sell_price).toFixed(2)}</p>
+              </td>
+              <td class="px-6 py-3.5 text-right">
+                <div class="inline-flex items-center gap-3">
+                  <a
+                    href="${dashboardUrl}?ticker=${encodeURIComponent(c.symbol)}"
+                    class="text-xs font-semibold text-blue-600 hover:text-blue-800"
+                  >
+                    Chart
+                  </a>
+                  <form method="post" action="/follow/${c.id}/remove/" class="inline">
+                    <input type="hidden" name="csrfmiddlewaretoken" value="${escapeHtml(csrfToken)}">
+                    <button
+                      type="submit"
+                      class="text-xs font-semibold text-rose-600 hover:text-rose-800 cursor-pointer"
+                    >
+                      Unfollow
+                    </button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      try {
+        const chartsGrid = document.getElementById('followedChartsGrid');
+        const activeSymbols = new Set(companies.map(c => c.symbol));
+
+        // Destroy charts for companies that were unfollowed
+        for (const [sym, entry] of companyCharts.entries()) {
+          if (!activeSymbols.has(sym)) {
+            entry.chart.destroy();
+            entry.card.remove();
+            companyCharts.delete(sym);
+          }
+        }
+
+        if (!companies.length) {
+          chartsGrid.innerHTML = `
+            <div class="col-span-full bg-white p-6 rounded-xl border border-dashed border-slate-300 text-center text-sm text-slate-400">
+              Follow a company above to see its Performance Overview graph starting from the time you followed it.
+            </div>
+          `;
+        } else {
+          const emptyPlaceholder = chartsGrid.querySelector('.border-dashed');
+          if (emptyPlaceholder) emptyPlaceholder.remove();
+
+          companies.forEach((c, idx) => {
+            const palette = LINE_PALETTE[idx % LINE_PALETTE.length];
+            const series = c.series || [];
+            const spanMs = series.length > 1
+              ? series[series.length - 1].t - series[0].t
+              : 0;
+            const includeDate = spanMs > 86400000;
+            const timeLabels = series.map(pt => formatChartTime(pt.t, includeDate));
+            const values = series.map(pt =>
+              chartMode === 'price' ? Number(pt.price) : Number(pt.gain_loss)
+            );
+
+            const isUp = c.gain_loss >= 0;
+            const badgeClass = isUp
+              ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+              : 'text-rose-700 bg-rose-50 border-rose-200';
+            const sign = isUp ? '+' : '-';
+            const pctSign = c.gain_loss_pct >= 0 ? '+' : '';
+            const followText = `Followed ${formatChartTime(c.followed_at || (series[0] && series[0].t) || Date.now(), true)}`;
+
+            let entry = companyCharts.get(c.symbol);
+            if (!entry) {
+              const card = document.createElement('div');
+              card.className = 'bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm';
+              card.innerHTML = `
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <span class="text-sm font-bold text-slate-900">${escapeHtml(c.symbol)}</span>
+                      <span class="text-xs text-slate-500 truncate">${escapeHtml(c.company_name)}</span>
+                    </div>
+                    <p class="chart-follow-time text-[11px] text-slate-400 mt-0.5">${escapeHtml(followText)}</p>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <span class="chart-live-price text-sm font-bold text-slate-900">$${Number(c.current_price).toFixed(2)}</span>
+                    <span class="chart-gain-badge ml-1.5 inline-block px-2 py-0.5 rounded-full border text-[11px] font-semibold ${badgeClass}">
+                      ${sign}$${Math.abs(Number(c.gain_loss)).toFixed(2)} (${pctSign}${Number(c.gain_loss_pct).toFixed(2)}%)
+                    </span>
+                  </div>
+                </div>
+                <div class="relative h-56 sm:h-64 w-full">
+                  <canvas></canvas>
+                </div>
+              `;
+              chartsGrid.appendChild(card);
+
+              const canvas = card.querySelector('canvas');
+              const chart = new Chart(canvas.getContext('2d'), {
+                type: 'line',
+                data: {
+                  labels: timeLabels,
+                  datasets: [{
+                    label: `${c.symbol} ${chartMode === 'price' ? 'Price (USD)' : 'Gain / Loss (USD)'}`,
+                    data: values,
+                    metaPoints: series,
+                    borderColor: palette.border,
+                    backgroundColor: palette.bg,
+                    fill: true,
+                    tension: 0.1,
+                    pointRadius: 2,
+                    pointHoverRadius: 5,
+                  }]
+                },
+                options: {
+                  responsive: true,
+                  maintainAspectRatio: false,
+                  plugins: {
+                    legend: { position: 'top' },
+                    tooltip: {
+                      callbacks: {
+                        label: (ctx) => {
+                          const pt = ctx.dataset.metaPoints && ctx.dataset.metaPoints[ctx.dataIndex];
+                          if (!pt) return '';
+                          const gl = Number(pt.gain_loss ?? 0);
+                          const glSign = gl >= 0 ? '+' : '-';
+                          return `Price: $${Number(pt.price).toFixed(2)} | Gain/Loss: ${glSign}$${Math.abs(gl).toFixed(2)}`;
+                        }
+                      }
+                    }
+                  },
+                  scales: {
+                    x: {
+                      ticks: { maxTicksLimit: 8 },
+                      title: { display: true, text: 'Time (from follow)' }
+                    },
+                    y: {
+                      beginAtZero: chartMode === 'gain_loss',
+                      title: {
+                        display: true,
+                        text: chartMode === 'price' ? 'Price (USD)' : 'Gain / Loss (USD)'
+                      }
+                    }
+                  }
+                }
+              });
+
+              entry = { card, chart };
+              companyCharts.set(c.symbol, entry);
+            } else {
+              entry.card.querySelector('.chart-follow-time').textContent = followText;
+              entry.card.querySelector('.chart-live-price').textContent = `$${Number(c.current_price).toFixed(2)}`;
+              const badgeEl = entry.card.querySelector('.chart-gain-badge');
+              badgeEl.className = `chart-gain-badge ml-1.5 inline-block px-2 py-0.5 rounded-full border text-[11px] font-semibold ${badgeClass}`;
+              badgeEl.textContent = `${sign}$${Math.abs(Number(c.gain_loss)).toFixed(2)} (${pctSign}${Number(c.gain_loss_pct).toFixed(2)}%)`;
+
+              entry.chart.data.labels = timeLabels;
+              entry.chart.data.datasets[0].label = `${c.symbol} ${chartMode === 'price' ? 'Price (USD)' : 'Gain / Loss (USD)'}`;
+              entry.chart.data.datasets[0].data = values;
+              entry.chart.data.datasets[0].metaPoints = series;
+              entry.chart.data.datasets[0].borderColor = palette.border;
+              entry.chart.data.datasets[0].backgroundColor = palette.bg;
+              entry.chart.options.scales.y.beginAtZero = chartMode === 'gain_loss';
+              entry.chart.options.scales.y.title.text =
+                chartMode === 'price' ? 'Price (USD)' : 'Gain / Loss (USD)';
+              entry.chart.update('none');
+            }
+          });
+        }
+      } catch (chartErr) {
+        console.error('Chart update error:', chartErr);
+      }
+
+      document.getElementById('lastUpdated').textContent =
+        `Updated ${new Date().toLocaleTimeString()}`;
+    }
+
+    let isRefreshing = false;
+    async function refreshPortfolio() {
+      if (isRefreshing || document.hidden) return;
+      isRefreshing = true;
+
+      try {
+        const res = await fetch('/api/followed/', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data.companies) && data.summary) {
+          currentCompanies = data.companies;
+          currentSummary = data.summary;
+          if (Array.isArray(data.top_10)) {
+            currentTop10 = data.top_10;
+          }
+          renderPortfolio(currentCompanies, currentSummary);
+        }
+      } catch (err) {
+        console.error('Failed to refresh followed companies:', err);
+      } finally {
+        isRefreshing = false;
+      }
+    }
+
+    // Autocomplete search for following a company/firm
+    const followInput = document.getElementById('followTickerInput');
+    const followDropdown = document.getElementById('followSearchDropdown');
+    const companyNameInput = document.getElementById('companyNameInput');
+    const entryPriceInput = document.getElementById('entryPriceInput');
+    let searchTimer = null;
+
+    followInput.addEventListener('input', () => {
+      companyNameInput.value = '';
+      clearTimeout(searchTimer);
+      const query = followInput.value.trim();
+
+      if (query.length < 2) {
+        followDropdown.classList.add('hidden');
+        followDropdown.innerHTML = '';
+        return;
+      }
+
+      searchTimer = setTimeout(async () => {
+        try {
+          const res = await fetch(`/api/search/?q=${encodeURIComponent(query)}`);
+          const data = await res.json();
+
+          if (!data.results || data.results.length === 0) {
+            followDropdown.innerHTML = `<li class="px-3 py-2 text-xs text-slate-400">No matches found</li>`;
+            followDropdown.classList.remove('hidden');
+            return;
+          }
+
+          followDropdown.innerHTML = data.results.map(item => `
+            <li
+              data-symbol="${escapeHtml(item.symbol)}"
+              data-name="${escapeHtml(item.name || item.symbol)}"
+              class="px-3 py-2 hover:bg-blue-50 cursor-pointer flex items-center justify-between gap-2 transition-colors"
+            >
+              <div class="truncate">
+                <p class="text-sm font-medium text-slate-800 truncate">${escapeHtml(item.name || item.symbol)}</p>
+                <p class="text-xs text-slate-400">${escapeHtml(item.exchange)}</p>
+              </div>
+              <span class="text-xs font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded shrink-0">
+                ${escapeHtml(item.symbol)}
+              </span>
+            </li>
+          `).join('');
+          followDropdown.classList.remove('hidden');
+        } catch (err) {
+          console.error('Search error:', err);
+        }
+      }, 250);
+    });
+
+    followDropdown.addEventListener('click', async (e) => {
+      const li = e.target.closest('li[data-symbol]');
+      if (!li) return;
+
+      const symbol = li.dataset.symbol;
+      followInput.value = symbol;
+      companyNameInput.value = li.dataset.name || symbol;
+      followDropdown.classList.add('hidden');
+
+      if (!entryPriceInput.value) {
+        try {
+          const res = await fetch(`/api/stock/?ticker=${encodeURIComponent(symbol)}&period=1d`);
+          const stockData = await res.json();
+          if (stockData.latest_price && !entryPriceInput.value) {
+            entryPriceInput.value = Number(stockData.latest_price).toFixed(2);
+          }
+        } catch (err) {
+          console.error('Price lookup error:', err);
+        }
+      }
+    });
+
+    document.addEventListener('click', async (e) => {
+      const btn = e.target.closest('.home-follow-toggle-btn');
+      if (!btn) return;
+
+      const symbol = btn.dataset.followSymbol;
+      const name = btn.dataset.followName;
+      const price = btn.dataset.followPrice;
+      btn.disabled = true;
+
+      try {
+        const res = await fetch('/api/follow/toggle/', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': csrfToken,
+          },
+          body: JSON.stringify({ symbol, company_name: name, price }),
+        });
+
+        if (res.ok) {
+          await refreshPortfolio();
+        }
+      } catch (err) {
+        console.error('Failed to toggle follow:', err);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    renderPortfolio(currentCompanies, currentSummary);
+    const refreshIntervalMs = Math.max(Number({{ refresh_interval_seconds|default:5 }}) || 5, 1) * 1000;
+    setInterval(refreshPortfolio, refreshIntervalMs);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshPortfolio();
+    });
+  </script>
+</body>
+
+</html>

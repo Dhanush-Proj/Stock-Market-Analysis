@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <title>Profile &amp; Settings - Stock Exchange</title>
+</head>
+
+<body class="bg-slate-100 text-slate-800 antialiased">
+
+  <div class="flex min-h-screen">
+    {% include "navbar.html" %}
+
+    <div class="flex-1 min-w-0 flex flex-col">
+      <header class="h-16 bg-white border-b border-slate-200 flex items-center justify-between gap-3 px-4 sm:px-6">
+        <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+          <button
+            type="button"
+            aria-label="Toggle sidebar"
+            class="md:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100 shrink-0 cursor-pointer"
+            onclick="window.toggleSidebar()"
+          >
+            <svg class="size-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+          <h1 class="text-base sm:text-xl font-semibold text-slate-800 truncate">Profile &amp; Settings</h1>
+        </div>
+
+        <div class="flex items-center gap-2 sm:gap-4 shrink-0">
+          {% include "topbar_account.html" %}
+        </div>
+      </header>
+
+      <main class="p-4 sm:p-6 space-y-4 sm:space-y-6 max-w-5xl w-full">
+        {% include "toast_messages.html" %}
+
+        <!-- Profile Header Card -->
+        <div class="bg-white p-5 sm:p-6 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="flex items-center gap-4 min-w-0">
+            {% if profile.avatar_image %}
+              <img
+                id="profileHeaderImg"
+                src="{{ profile.avatar_image.url }}"
+                alt="{{ profile.display_name|default:request.user.username }}"
+                class="size-14 sm:size-16 rounded-2xl object-cover border border-slate-200 shrink-0"
+              />
+              <div id="profileHeaderFallback" class="hidden size-14 sm:size-16 rounded-2xl {{ profile.avatar_bg_class }} text-white items-center justify-center font-bold text-lg sm:text-xl uppercase shrink-0">
+                {{ profile.display_name|default:request.user.username|slice:":2" }}
+              </div>
+            {% else %}
+              <img
+                id="profileHeaderImg"
+                src=""
+                alt="{{ profile.display_name|default:request.user.username }}"
+                class="hidden size-14 sm:size-16 rounded-2xl object-cover border border-slate-200 shrink-0"
+              />
+              <div id="profileHeaderFallback" class="size-14 sm:size-16 rounded-2xl {{ profile.avatar_bg_class }} text-white flex items-center justify-center font-bold text-lg sm:text-xl uppercase shrink-0">
+                {{ profile.display_name|default:request.user.username|slice:":2" }}
+              </div>
+            {% endif %}
+            <div class="min-w-0">
+              <h2 class="text-lg sm:text-xl font-bold text-slate-900 truncate">
+                {{ profile.display_name|default:request.user.username }}
+              </h2>
+              <p class="text-xs sm:text-sm text-slate-500 truncate">
+                @{{ request.user.username }}{% if request.user.email %} · {{ request.user.email }}{% endif %}
+              </p>
+              {% if profile.bio %}
+                <p class="text-xs text-slate-600 mt-1 line-clamp-2">{{ profile.bio }}</p>
+              {% endif %}
+            </div>
+          </div>
+
+          <div class="flex items-center gap-4 sm:gap-6 shrink-0 border-t sm:border-t-0 pt-3 sm:pt-0 border-slate-100">
+            <div>
+              <p class="text-xs text-slate-500">Followed Firms</p>
+              <p class="text-lg font-bold text-slate-900">{{ followed_count }}</p>
+            </div>
+            <div>
+              <p class="text-xs text-slate-500">Refresh Rate</p>
+              <p class="text-lg font-bold text-blue-600">{{ profile.refresh_interval_seconds }}s</p>
+            </div>
+            <div>
+              <p class="text-xs text-slate-500">Default Ticker</p>
+              <p class="text-lg font-bold text-slate-900">{{ profile.default_ticker }}</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+          <!-- Profile Settings Form -->
+          <div class="bg-white p-5 sm:p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+            <div>
+              <h3 class="text-base font-semibold text-slate-800">Profile Settings</h3>
+              <p class="text-xs text-slate-500">Update your profile image, display name, bio, email, and badge color.</p>
+            </div>
+
+            <form method="post" action="{% url 'profile' %}" enctype="multipart/form-data" class="space-y-4">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="profile">
+
+              <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+                <div class="flex items-center gap-3.5">
+                  {% if profile.avatar_image %}
+                    <img
+                      id="avatarPreviewImg"
+                      src="{{ profile.avatar_image.url }}"
+                      alt="Profile preview"
+                      class="size-12 rounded-xl object-cover border border-slate-200 shrink-0"
+                    />
+                    <div id="avatarPreviewFallback" class="hidden size-12 rounded-xl {{ profile.avatar_bg_class }} text-white items-center justify-center font-bold text-sm uppercase shrink-0">
+                      {{ profile.display_name|default:request.user.username|slice:":2" }}
+                    </div>
+                  {% else %}
+                    <img
+                      id="avatarPreviewImg"
+                      src=""
+                      alt="Profile preview"
+                      class="hidden size-12 rounded-xl object-cover border border-slate-200 shrink-0"
+                    />
+                    <div id="avatarPreviewFallback" class="size-12 rounded-xl {{ profile.avatar_bg_class }} text-white flex items-center justify-center font-bold text-sm uppercase shrink-0">
+                      {{ profile.display_name|default:request.user.username|slice:":2" }}
+                    </div>
+                  {% endif %}
+                  <div class="min-w-0 flex-1">
+                    <label for="id_avatar_image" class="block text-xs font-medium text-slate-700 mb-1">Profile Image</label>
+                    <input
+                      type="file"
+                      name="avatar_image"
+                      id="id_avatar_image"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      class="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
+                    />
+                    <p class="text-[11px] text-slate-400 mt-1">PNG, JPG, WEBP, or GIF up to 2 MB</p>
+                  </div>
+                </div>
+
+                {% if profile.avatar_image %}
+                  <label class="inline-flex items-center gap-2 text-xs text-rose-600 font-medium cursor-pointer pt-1">
+                    <input type="checkbox" name="remove_avatar" id="id_remove_avatar" class="size-3.5 rounded border-slate-300 text-rose-600">
+                    <span>Remove current profile image</span>
+                  </label>
+                {% endif %}
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="id_first_name" class="block text-xs font-medium text-slate-600 mb-1">First Name</label>
+                  <input
+                    type="text"
+                    name="first_name"
+                    id="id_first_name"
+                    value="{{ request.user.first_name }}"
+                    class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    placeholder="First name"
+                  />
+                </div>
+                <div>
+                  <label for="id_last_name" class="block text-xs font-medium text-slate-600 mb-1">Last Name</label>
+                  <input
+                    type="text"
+                    name="last_name"
+                    id="id_last_name"
+                    value="{{ request.user.last_name }}"
+                    class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    placeholder="Last name"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label for="id_display_name" class="block text-xs font-medium text-slate-600 mb-1">Display Name</label>
+                <input
+                  type="text"
+                  name="display_name"
+                  id="id_display_name"
+                  value="{{ profile.display_name }}"
+                  class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="How your name appears in the app"
+                />
+              </div>
+
+              <div>
+                <label for="id_email" class="block text-xs font-medium text-slate-600 mb-1">Email Address</label>
+                <input
+                  type="email"
+                  name="email"
+                  id="id_email"
+                  value="{{ request.user.email }}"
+                  class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="you@example.com"
+                />
+              </div>
+
+              <div>
+                <label for="id_bio" class="block text-xs font-medium text-slate-600 mb-1">Bio</label>
+                <textarea
+                  name="bio"
+                  id="id_bio"
+                  rows="3"
+                  maxlength="300"
+                  class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="Short note about your investment strategy..."
+                >{{ profile.bio }}</textarea>
+              </div>
+
+              <div>
+                <span class="block text-xs font-medium text-slate-600 mb-2">Avatar Badge Color</span>
+                <div class="flex flex-wrap gap-2">
+                  {% for key, label in avatar_colors %}
+                    <label class="cursor-pointer">
+                      <input
+                        type="radio"
+                        name="avatar_color"
+                        value="{{ key }}"
+                        class="sr-only peer"
+                        {% if profile.avatar_color == key %}checked{% endif %}
+                      />
+                      <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 peer-checked:border-blue-600 peer-checked:bg-blue-50 peer-checked:text-blue-700">
+                        <span class="size-3 rounded-full {% if key == 'blue' %}bg-blue-600{% elif key == 'emerald' %}bg-emerald-600{% elif key == 'indigo' %}bg-indigo-600{% elif key == 'violet' %}bg-violet-600{% elif key == 'amber' %}bg-amber-600{% else %}bg-rose-600{% endif %}"></span>
+                        {{ label }}
+                      </span>
+                    </label>
+                  {% endfor %}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                class="w-full sm:w-auto px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg shadow-sm transition-colors cursor-pointer"
+              >
+                Save Profile Settings
+              </button>
+            </form>
+          </div>
+
+          <!-- User & Dashboard Settings Form -->
+          <div class="space-y-4 sm:space-y-6">
+            <div class="bg-white p-5 sm:p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+              <div>
+                <h3 class="text-base font-semibold text-slate-800">User &amp; Dashboard Settings</h3>
+                <p class="text-xs text-slate-500">Customize your default stock chart, period, and live refresh speed.</p>
+              </div>
+
+              <form method="post" action="{% url 'profile' %}" class="space-y-4">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="preferences">
+
+                <div>
+                  <label for="id_default_ticker" class="block text-xs font-medium text-slate-600 mb-1">Default Chart Ticker</label>
+                  <input
+                    type="text"
+                    name="default_ticker"
+                    id="id_default_ticker"
+                    value="{{ profile.default_ticker }}"
+                    required
+                    class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold uppercase focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    placeholder="AAPL"
+                  />
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label for="id_default_period" class="block text-xs font-medium text-slate-600 mb-1">Default Chart Period</label>
+                    <select
+                      name="default_period"
+                      id="id_default_period"
+                      class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      {% for key, label in period_choices %}
+                        <option value="{{ key }}" {% if profile.default_period == key %}selected{% endif %}>{{ label }}</option>
+                      {% endfor %}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label for="id_refresh_interval_seconds" class="block text-xs font-medium text-slate-600 mb-1">Live Refresh Rate</label>
+                    <select
+                      name="refresh_interval_seconds"
+                      id="id_refresh_interval_seconds"
+                      class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      {% for val, label in refresh_choices %}
+                        <option value="{{ val }}" {% if profile.refresh_interval_seconds == val %}selected{% endif %}>{{ label }}</option>
+                      {% endfor %}
+                    </select>
+                  </div>
+                </div>
+
+                <label class="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    name="email_alerts"
+                    class="size-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    {% if profile.email_alerts %}checked{% endif %}
+                  />
+                  <span>Enable price alert notifications</span>
+                </label>
+
+                <button
+                  type="submit"
+                  class="w-full sm:w-auto px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-lg shadow-sm transition-colors cursor-pointer"
+                >
+                  Save User Settings
+                </button>
+              </form>
+            </div>
+
+            <!-- Security / Password Settings Form -->
+            <div class="bg-white p-5 sm:p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+              <div>
+                <h3 class="text-base font-semibold text-slate-800">Security &amp; Password</h3>
+                <p class="text-xs text-slate-500">Change your account password without signing out.</p>
+              </div>
+
+              <form method="post" action="{% url 'profile' %}" class="space-y-3">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="password">
+
+                <div>
+                  <label for="id_old_password" class="block text-xs font-medium text-slate-600 mb-1">Current Password</label>
+                  <input
+                    type="password"
+                    name="old_password"
+                    id="id_old_password"
+                    required
+                    class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  {% if password_form.old_password.errors %}
+                    <p class="mt-1 text-xs text-rose-600">{{ password_form.old_password.errors|join:", " }}</p>
+                  {% endif %}
+                </div>
+
+                <div>
+                  <label for="id_new_password1" class="block text-xs font-medium text-slate-600 mb-1">New Password</label>
+                  <input
+                    type="password"
+                    name="new_password1"
+                    id="id_new_password1"
+                    required
+                    class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  {% if password_form.new_password1.errors %}
+                    <p class="mt-1 text-xs text-rose-600">{{ password_form.new_password1.errors|join:", " }}</p>
+                  {% endif %}
+                </div>
+
+                <div>
+                  <label for="id_new_password2" class="block text-xs font-medium text-slate-600 mb-1">Confirm New Password</label>
+                  <input
+                    type="password"
+                    name="new_password2"
+                    id="id_new_password2"
+                    required
+                    class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  {% if password_form.new_password2.errors %}
+                    <p class="mt-1 text-xs text-rose-600">{{ password_form.new_password2.errors|join:", " }}</p>
+                  {% endif %}
+                </div>
+
+                <button
+                  type="submit"
+                  class="w-full sm:w-auto px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold rounded-lg shadow-sm transition-colors cursor-pointer"
+                >
+                  Update Password
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const avatarFileInput = document.getElementById('id_avatar_image');
+    const avatarPreviewImg = document.getElementById('avatarPreviewImg');
+    const avatarPreviewFallback = document.getElementById('avatarPreviewFallback');
+    const profileHeaderImg = document.getElementById('profileHeaderImg');
+    const profileHeaderFallback = document.getElementById('profileHeaderFallback');
+    const removeAvatarCheckbox = document.getElementById('id_remove_avatar');
+
+    if (avatarFileInput) {
+      avatarFileInput.addEventListener('change', () => {
+        const file = avatarFileInput.files && avatarFileInput.files[0];
+        if (!file) return;
+        const previewUrl = URL.createObjectURL(file);
+
+        [avatarPreviewImg, profileHeaderImg].forEach(img => {
+          if (img) {
+            img.src = previewUrl;
+            img.classList.remove('hidden');
+          }
+        });
+        [avatarPreviewFallback, profileHeaderFallback].forEach(el => {
+          if (el) {
+            el.classList.add('hidden');
+            el.classList.remove('flex');
+          }
+        });
+        if (removeAvatarCheckbox) {
+          removeAvatarCheckbox.checked = false;
+        }
+      });
+    }
+  </script>
+</body>
+
+</html>

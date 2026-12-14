@@ -1,0 +1,40 @@
+# Byte-compiled / Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Django database & migrations (keep __init__.py so makemigrations works)
+*.sqlite3
+*.sqlite3-journal
+db.sqlite3
+*/migrations/*.py
+!*/migrations/__init__.py
+
+# Media & collected static files
+media/
+staticfiles/
+
+# Environment variables & secrets
+.env
+.env.*
+
+# Logs & testing
+*.log
+local_settings.py
+.pytest_cache/
+.coverage
+htmlcov/
+
+# IDEs & OS files
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db

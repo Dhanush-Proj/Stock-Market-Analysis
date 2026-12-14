@@ -1,0 +1,50 @@
+{% if request.user.is_authenticated %}
+  <div class="flex items-center gap-2 sm:gap-3">
+    <a
+      href="{% url 'profile' %}"
+      class="flex items-center gap-2 group"
+      title="Open Profile & Settings"
+    >
+      <span class="hidden sm:inline text-sm font-medium text-slate-600 group-hover:text-blue-600 truncate max-w-28 transition-colors">
+        {{ request.user.profile.display_name|default:request.user.username }}
+      </span>
+      {% if request.user.profile.avatar_image %}
+        <img
+          src="{{ request.user.profile.avatar_image.url }}"
+          alt="{{ request.user.username }}"
+          class="size-8 sm:size-9 rounded-full object-cover border border-slate-200 shrink-0 ring-2 ring-transparent group-hover:ring-blue-300 transition-all"
+        />
+      {% else %}
+        <div
+          class="size-8 sm:size-9 rounded-full {{ request.user.profile.avatar_bg_class|default:'bg-blue-600' }} text-white flex items-center justify-center font-bold text-xs sm:text-sm uppercase shrink-0 ring-2 ring-transparent group-hover:ring-blue-300 transition-all"
+        >
+          {{ request.user.profile.display_name|default:request.user.username|slice:":2" }}
+        </div>
+      {% endif %}
+    </a>
+    <form method="post" action="{% url 'logout' %}" class="inline">
+      {% csrf_token %}
+      <button
+        type="submit"
+        class="px-2.5 sm:px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition-colors cursor-pointer"
+      >
+        Sign Out
+      </button>
+    </form>
+  </div>
+{% else %}
+  <div class="flex items-center gap-2">
+    <a
+      href="{% url 'login' %}"
+      class="px-2.5 sm:px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg transition-colors"
+    >
+      Sign In
+    </a>
+    <a
+      href="{% url 'signup' %}"
+      class="hidden sm:inline-block px-3 py-1.5 border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold rounded-lg transition-colors"
+    >
+      Sign Up
+    </a>
+  </div>
+{% endif %}

@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <title>Stock Exchange Dashboard</title>
+</head>
+
+<body class="bg-slate-100 text-slate-800 antialiased">
+
+  <div class="flex min-h-screen">
+    {% include "navbar.html" %}
+
+    <div class="flex-1 min-w-0 flex flex-col">
+      <header class="h-16 bg-white border-b border-slate-200 flex items-center justify-between gap-3 px-4 sm:px-6">
+        <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+          <button
+            type="button"
+            aria-label="Toggle sidebar"
+            class="md:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100 shrink-0 cursor-pointer"
+            onclick="window.toggleSidebar()"
+          >
+            <svg class="size-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+          <h1 class="text-base sm:text-xl font-semibold text-slate-800 truncate">Stock Chart</h1>
+        </div>
+        <div class="flex items-center gap-2 sm:gap-4 shrink-0">
+          <span class="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full">
+            <span class="size-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            Live ({{ refresh_interval_seconds|default:5 }}s)
+          </span>
+          <span id="lastUpdated" class="hidden md:inline text-xs text-slate-500"></span>
+          {% include "topbar_account.html" %}
+        </div>
+      </header>
+      <main class="p-4 sm:p-6 space-y-4 sm:space-y-6">
+<!-- Searchable Ticker Autocomplete Box -->
+<div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+  <label for="tickerFilter" class="text-sm font-medium text-slate-600 shrink-0">Search:</label>
+  
+  <div class="relative w-full sm:w-72">
+    <input 
+      type="text" 
+      id="tickerFilter" 
+      value="{{ ticker|default:'AAPL' }}"
+      placeholder="Type company name or symbol..."
+      autocomplete="off"
+      class="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+    />
+
+    <!-- Floating Tailwind Suggestion Dropdown -->
+    <ul 
+      id="searchDropdown" 
+      class="hidden absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-64 overflow-y-auto z-50 divide-y divide-slate-100"
+    ></ul>
+  </div>
+</div>
+
+
+      <div class="bg-white px-4 py-3 rounded-xl border border-slate-200 shadow-sm w-full max-w-md space-y-2">
+        <div class="flex items-center justify-between">
+          <label for="periodFilter" class="text-sm font-medium text-slate-600">Period:</label>
+          <span id="periodLabel" class="text-xs font-semibold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full">
+            1 Day
+          </span>
+        </div>
+        <input
+          type="range"
+          id="periodFilter"
+          min="0"
+          max="3"
+          step="1"
+          value="0"
+          aria-label="Stock period"
+          class="w-full accent-blue-600 cursor-pointer"
+        />
+        <div class="flex justify-between text-xs text-slate-500 font-medium">
+          <button type="button" data-period-index="0" class="period-tick text-blue-600 font-semibold cursor-pointer">1 Day</button>
+          <button type="button" data-period-index="1" class="period-tick hover:text-slate-800 cursor-pointer">5 Days</button>
+          <button type="button" data-period-index="2" class="period-tick hover:text-slate-800 cursor-pointer">1 Month</button>
+          <button type="button" data-period-index="3" class="period-tick hover:text-slate-800 cursor-pointer">1 Year</button>
+        </div>
+      </div>
+
+        <!-- Row 1: KPI Stat Cards (with matching IDs for JS updates) -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
+          <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
+            <p class="text-xs sm:text-sm font-medium text-slate-500">Price now (USD)</p>
+            <p id="kpi-price" class="text-lg sm:text-2xl font-bold mt-1 sm:mt-2">${{ prices|last|floatformat:2 }}</p>
+          </div>
+          <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
+            <p class="text-xs sm:text-sm font-medium text-slate-500">High (USD)</p>
+            <p id="kpi-high" class="text-lg sm:text-2xl font-bold mt-1 sm:mt-2">${{ high }}</p>
+          </div>
+          <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
+            <p class="text-xs sm:text-sm font-medium text-slate-500">Low (USD)</p>
+            <p id="kpi-low" class="text-lg sm:text-2xl font-bold mt-1 sm:mt-2">${{ low }}</p>
+          </div>
+          <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
+            <p class="text-xs sm:text-sm font-medium text-slate-500">Volume</p>
+            <p id="kpi-volume" class="text-lg sm:text-2xl font-bold mt-1 sm:mt-2 truncate">{{ volume }}</p>
+          </div>
+        </div>
+
+        <!-- Row 2: Primary Chart Box -->
+        <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm">
+          <h2 class="text-base font-semibold mb-3 sm:mb-4">Performance Overview</h2>
+          <div class="relative h-56 sm:h-72 w-full">
+            <canvas id="myChart"></canvas>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+  <!-- Safely serialize your lists from Django -->
+  {{ timestamps|json_script:"chart-labels" }}
+  {{ prices|json_script:"chart-prices" }}
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    const labelsEl = document.getElementById('chart-labels');
+    const pricesEl = document.getElementById('chart-prices');
+
+    // Fallback empty arrays if Django hasn't rendered the tags yet
+    const labels = labelsEl ? JSON.parse(labelsEl.textContent) : [];
+    const prices = pricesEl ? JSON.parse(pricesEl.textContent) : [];
+
+    const ctx = document.getElementById('myChart').getContext('2d');
+    const myChart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: labels,
+        datasets: [{
+          label: '{{ ticker|default:"AAPL"|escapejs }} Price (USD)',
+          data: prices,
+          borderColor: 'rgba(75, 192, 192, 1)',
+          backgroundColor: 'rgba(75, 192, 192, 0.2)',
+          fill: true,
+          tension: 0.1,
+          pointRadius: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'top' },
+          title: {
+            display: true,
+            text: 'Stock Price Over Time'
+          }
+        },
+        scales: {
+          x: {
+            ticks: { maxTicksLimit: 10 },
+            title: { display: true, text: 'Time' }
+          },
+          y: {
+            title: { display: true, text: 'Price (USD)' }
+          }
+        }
+      }
+    });
+
+    const PERIOD_OPTIONS = [
+      { value: '1d', label: '1 Day' },
+      { value: '5d', label: '5 Days' },
+      { value: '1mo', label: '1 Month' },
+      { value: '1y', label: '1 Year' }
+    ];
+
+    const periodSlider = document.getElementById('periodFilter');
+    const periodLabelEl = document.getElementById('periodLabel');
+    const periodTicks = document.querySelectorAll('.period-tick');
+    const tickerInput = document.getElementById('tickerFilter');
+    const searchDropdown = document.getElementById('searchDropdown');
+    let searchTimeout = null;
+    let activeStockController = null;
+
+    function syncPeriodUI() {
+      const idx = Math.min(Math.max(Number(periodSlider.value) || 0, 0), PERIOD_OPTIONS.length - 1);
+      periodLabelEl.textContent = PERIOD_OPTIONS[idx].label;
+      periodTicks.forEach((btn, i) => {
+        btn.classList.toggle('text-blue-600', i === idx);
+        btn.classList.toggle('font-semibold', i === idx);
+      });
+      return PERIOD_OPTIONS[idx].value;
+    }
+
+    async function updateDashboard({ silent = false } = {}) {
+      if (silent && document.hidden) return;
+
+      const ticker = tickerInput.value.trim() || 'AAPL';
+      const period = syncPeriodUI();
+
+      if (activeStockController) {
+        activeStockController.abort();
+      }
+      activeStockController = new AbortController();
+
+      try {
+        const res = await fetch(
+          `/api/stock/?ticker=${encodeURIComponent(ticker)}&period=${encodeURIComponent(period)}`,
+          { cache: 'no-store', signal: activeStockController.signal }
+        );
+        const data = await res.json();
+        if (data.error) {
+          console.error('Stock API error:', data.error);
+          return;
+        }
+
+        document.getElementById('kpi-price').textContent = `$${Number(data.latest_price).toFixed(2)}`;
+        document.getElementById('kpi-high').textContent = `$${Number(data.high).toFixed(2)}`;
+        document.getElementById('kpi-low').textContent = `$${Number(data.low).toFixed(2)}`;
+        document.getElementById('kpi-volume').textContent = data.volume;
+
+        myChart.data.labels = data.timestamps;
+        myChart.data.datasets[0].label = `${data.ticker} Price (USD)`;
+        myChart.data.datasets[0].data = data.prices;
+        myChart.update(silent ? 'none' : undefined);
+
+        const lastUpdatedEl = document.getElementById('lastUpdated');
+        if (lastUpdatedEl) {
+          lastUpdatedEl.textContent = `Updated ${new Date().toLocaleTimeString()}`;
+        }
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          console.error('Failed to update dashboard:', err);
+        }
+      }
+    }
+
+    const initialPeriod = "{{ period|default:'1d'|escapejs }}";
+    const initialIdx = PERIOD_OPTIONS.findIndex(p => p.value === initialPeriod);
+    if (initialIdx >= 0) {
+      periodSlider.value = initialIdx;
+      syncPeriodUI();
+    }
+
+    periodSlider.addEventListener('input', syncPeriodUI);
+    periodSlider.addEventListener('change', () => updateDashboard());
+    periodTicks.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        periodSlider.value = btn.dataset.periodIndex;
+        syncPeriodUI();
+        updateDashboard();
+      });
+    });
+    const refreshIntervalMs = Math.max(Number({{ refresh_interval_seconds|default:5 }}) || 5, 1) * 1000;
+    setInterval(() => updateDashboard({ silent: true }), refreshIntervalMs);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) updateDashboard({ silent: true });
+    });
+
+    // 1. Fetch & render live suggestions as you type
+    tickerInput.addEventListener('input', () => {
+      clearTimeout(searchTimeout);
+      const query = tickerInput.value.trim();
+
+      if (query.length < 2) {
+        searchDropdown.classList.add('hidden');
+        searchDropdown.innerHTML = '';
+        return;
+      }
+
+      searchTimeout = setTimeout(async () => {
+        try {
+          const res = await fetch(`/api/search/?q=${encodeURIComponent(query)}`);
+          const data = await res.json();
+
+          if (!data.results || data.results.length === 0) {
+            searchDropdown.innerHTML = `<li class="px-3 py-2 text-xs text-slate-400">No matches found</li>`;
+            searchDropdown.classList.remove('hidden');
+            return;
+          }
+
+          searchDropdown.innerHTML = data.results.map(item => `
+            <li 
+              data-symbol="${item.symbol}" 
+              class="px-3 py-2 hover:bg-blue-50 cursor-pointer flex items-center justify-between gap-2 transition-colors"
+            >
+              <div class="truncate">
+                <p class="text-sm font-medium text-slate-800 truncate">${item.name || item.symbol}</p>
+                <p class="text-xs text-slate-400">${item.exchange}</p>
+              </div>
+              <span class="text-xs font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded shrink-0">
+                ${item.symbol}
+              </span>
+            </li>
+          `).join('');
+
+          searchDropdown.classList.remove('hidden');
+        } catch (err) {
+          console.error("Search error:", err);
+        }
+      }, 250);
+    });
+
+    // 2. Handle clicking a suggestion item
+    searchDropdown.addEventListener('click', (e) => {
+      const li = e.target.closest('li[data-symbol]');
+      if (!li) return;
+
+      tickerInput.value = li.dataset.symbol;
+      searchDropdown.classList.add('hidden');
+      if (typeof updateDashboard === 'function') updateDashboard();
+    });
+
+    // 3. Also allow pressing Enter directly
+    tickerInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        searchDropdown.classList.add('hidden');
+        if (typeof updateDashboard === 'function') updateDashboard();
+      }
+    });
+  </script>
+</body>
+</html>

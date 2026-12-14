@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <title>Trades &amp; Positions - Stock Exchange</title>
+</head>
+
+<body class="bg-slate-100 text-slate-800 antialiased">
+
+  <div class="flex min-h-screen">
+    {% include "navbar.html" %}
+
+    <div class="flex-1 min-w-0 flex flex-col">
+      <header class="h-16 bg-white border-b border-slate-200 flex items-center justify-between gap-3 px-4 sm:px-6">
+        <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+          <button
+            type="button"
+            aria-label="Toggle sidebar"
+            class="md:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100 shrink-0 cursor-pointer"
+            onclick="window.toggleSidebar()"
+          >
+            <svg class="size-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+          <h1 class="text-base sm:text-xl font-semibold text-slate-800 truncate">Trades &amp; Position Manager</h1>
+        </div>
+        <div class="flex items-center gap-2 sm:gap-4 shrink-0">
+          {% include "topbar_account.html" %}
+        </div>
+      </header>
+
+      <main class="p-4 sm:p-6 space-y-4 sm:space-y-6">
+        {% include "toast_messages.html" %}
+
+        <!-- Log New Buy / Sell Trade -->
+        <div class="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <div>
+            <h2 class="text-base font-semibold text-slate-800">Log a Buy or Sell Trade</h2>
+            <p class="text-xs text-slate-500">Automatically updates your followed position shares and weighted average entry price.</p>
+          </div>
+
+          <form method="post" action="{% url 'add_trade' %}" class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            {% csrf_token %}
+            <div class="sm:col-span-3">
+              <label for="trade_symbol" class="block text-xs font-medium text-slate-600 mb-1">Ticker</label>
+              <input
+                type="text"
+                name="symbol"
+                id="trade_symbol"
+                required
+                placeholder="AAPL"
+                class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold uppercase focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+
+            <div class="sm:col-span-2">
+              <label for="trade_side" class="block text-xs font-medium text-slate-600 mb-1">Side</label>
+              <select
+                name="side"
+                id="trade_side"
+                class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="BUY">BUY</option>
+                <option value="SELL">SELL</option>
+              </select>
+            </div>
+
+            <div class="sm:col-span-2">
+              <label for="trade_shares" class="block text-xs font-medium text-slate-600 mb-1">Shares</label>
+              <input
+                type="number"
+                name="shares"
+                id="trade_shares"
+                step="0.0001"
+                min="0.0001"
+                value="1"
+                required
+                class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+
+            <div class="sm:col-span-2">
+              <label for="trade_price" class="block text-xs font-medium text-slate-600 mb-1">Price (optional)</label>
+              <input
+                type="number"
+                name="price"
+                id="trade_price"
+                step="0.01"
+                min="0.01"
+                placeholder="Live price"
+                class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+
+            <div class="sm:col-span-3 flex gap-2">
+              <input
+                type="text"
+                name="note"
+                placeholder="Note (optional)"
+                class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <button
+                type="submit"
+                class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg shadow-sm shrink-0 cursor-pointer"
+              >
+                Record
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Edit Existing Positions -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div>
+              <h2 class="text-base font-semibold text-slate-800">Manage Open Positions</h2>
+              <p class="text-xs text-slate-500">Adjust shares or entry price directly for any followed firm.</p>
+            </div>
+            <span class="text-xs font-semibold text-slate-600">
+              Net P/L:
+              <span class="{% if summary.total_gain_loss >= 0 %}text-emerald-600{% else %}text-rose-600{% endif %}">
+                {% if summary.total_gain_loss >= 0 %}+{% endif %}${{ summary.total_gain_loss|floatformat:2 }}
+              </span>
+            </span>
+          </div>
+
+          {% if companies %}
+            <div class="divide-y divide-slate-100">
+              {% for c in companies %}
+                <div class="p-4 sm:px-6 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <span class="text-sm font-bold text-slate-900">{{ c.symbol }}</span>
+                      <span class="text-xs text-slate-500 truncate">{{ c.company_name }}</span>
+                    </div>
+                    <p class="text-xs text-slate-500 mt-0.5">
+                      Live: <strong class="text-slate-800">${{ c.current_price|floatformat:2 }}</strong> ·
+                      Gain/Loss:
+                      <strong class="{% if c.gain_loss >= 0 %}text-emerald-600{% else %}text-rose-600{% endif %}">
+                        {% if c.gain_loss >= 0 %}+{% endif %}${{ c.gain_loss|floatformat:2 }} ({{ c.gain_loss_pct|floatformat:2 }}%)
+                      </strong>
+                    </p>
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-2">
+                    <form method="post" action="{% url 'update_followed_company' c.id %}" class="flex flex-wrap items-center gap-2">
+                      {% csrf_token %}
+                      <input type="hidden" name="next" value="{% url 'trades' %}">
+                      <label class="text-xs text-slate-500">
+                        Shares
+                        <input
+                          type="number"
+                          name="shares"
+                          step="0.0001"
+                          min="0.0001"
+                          value="{{ c.shares }}"
+                          class="ml-1 w-24 px-2 py-1 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold"
+                        />
+                      </label>
+                      <label class="text-xs text-slate-500">
+                        Entry $
+                        <input
+                          type="number"
+                          name="entry_price"
+                          step="0.01"
+                          min="0.01"
+                          value="{{ c.entry_price }}"
+                          class="ml-1 w-24 px-2 py-1 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold"
+                        />
+                      </label>
+                      <button
+                        type="submit"
+                        class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg cursor-pointer"
+                      >
+                        Save
+                      </button>
+                    </form>
+
+                    <form method="post" action="{% url 'unfollow_company' c.id %}">
+                      {% csrf_token %}
+                      <input type="hidden" name="next" value="{% url 'trades' %}">
+                      <button
+                        type="submit"
+                        class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-lg cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </form>
+                  </div>
+                </div>
+              {% endfor %}
+            </div>
+          {% else %}
+            <div class="p-8 text-center text-sm text-slate-400">
+              No open positions yet. Log a BUY trade above or follow a company on Home.
+            </div>
+          {% endif %}
+        </div>
+
+        <!-- Trade Log History -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 sm:px-6 py-4 border-b border-slate-200">
+            <h2 class="text-base font-semibold text-slate-800">Trade History</h2>
+          </div>
+
+          {% if trades %}
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-sm">
+                <thead class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider border-b border-slate-200">
+                  <tr>
+                    <th class="px-6 py-3 font-medium">Date</th>
+                    <th class="px-6 py-3 font-medium">Side</th>
+                    <th class="px-6 py-3 font-medium">Symbol</th>
+                    <th class="px-6 py-3 font-medium text-right">Shares</th>
+                    <th class="px-6 py-3 font-medium text-right">Price</th>
+                    <th class="px-6 py-3 font-medium text-right">Total</th>
+                    <th class="px-6 py-3 font-medium">Note</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  {% for t in trades %}
+                    <tr class="hover:bg-slate-50">
+                      <td class="px-6 py-3 text-xs text-slate-500">{{ t.executed_at|date:"M d, Y H:i" }}</td>
+                      <td class="px-6 py-3">
+                        <span class="px-2 py-0.5 rounded text-xs font-bold {% if t.side == 'BUY' %}bg-emerald-50 text-emerald-700{% else %}bg-rose-50 text-rose-700{% endif %}">
+                          {{ t.side }}
+                        </span>
+                      </td>
+                      <td class="px-6 py-3 font-bold text-slate-900">{{ t.symbol }}</td>
+                      <td class="px-6 py-3 text-right">{{ t.shares|floatformat:4 }}</td>
+                      <td class="px-6 py-3 text-right">${{ t.price|floatformat:2 }}</td>
+                      <td class="px-6 py-3 text-right font-semibold">${{ t.total_value|floatformat:2 }}</td>
+                      <td class="px-6 py-3 text-xs text-slate-500">{{ t.note|default:"—" }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% else %}
+            <div class="p-8 text-center text-sm text-slate-400">
+              No trades logged yet.
+            </div>
+          {% endif %}
+        </div>
+      </main>
+    </div>
+  </div>
+
+</body>
+
+</html>

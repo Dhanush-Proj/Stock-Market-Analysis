@@ -1,0 +1,106 @@
+<div
+  id="sidebarBackdrop"
+  class="hidden fixed inset-0 bg-slate-900/50 z-40 md:hidden"
+  onclick="window.toggleSidebar(false)"
+></div>
+
+<aside
+  id="sidebar"
+  class="fixed inset-y-0 left-0 z-50 w-64 -translate-x-full md:translate-x-0 md:static md:flex md:w-64 md:flex-col bg-slate-900 text-white shrink-0 flex flex-col transition-transform duration-200 ease-out"
+>
+  <div class="flex items-center justify-between h-16 px-6 border-b border-slate-800 font-bold text-lg tracking-wide">
+    <a href="{% url 'home' %}" class="text-white truncate">Stock Exchange</a>
+    <button
+      type="button"
+      aria-label="Close sidebar"
+      class="md:hidden p-1.5 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+      onclick="window.toggleSidebar(false)"
+    >
+      <svg class="size-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+      </svg>
+    </button>
+  </div>
+
+  <nav class="flex-1 px-4 py-5 space-y-1.5 text-sm overflow-y-auto">
+    <a
+      href="{% url 'home' %}"
+      class="block px-4 py-2.5 rounded-lg transition-colors {% if request.resolver_match.url_name == 'home' %}bg-blue-600 text-white font-medium{% else %}text-slate-300 hover:bg-slate-800 hover:text-white{% endif %}"
+    >
+      Home (Followed)
+    </a>
+    <a
+      href="{% url 'overview' %}"
+      class="block px-4 py-2.5 rounded-lg transition-colors {% if request.resolver_match.url_name == 'overview' %}bg-blue-600 text-white font-medium{% else %}text-slate-300 hover:bg-slate-800 hover:text-white{% endif %}"
+    >
+      Overview
+    </a>
+    <a
+      href="{% url 'dashboard' %}"
+      class="block px-4 py-2.5 rounded-lg transition-colors {% if request.resolver_match.url_name == 'dashboard' %}bg-blue-600 text-white font-medium{% else %}text-slate-300 hover:bg-slate-800 hover:text-white{% endif %}"
+    >
+      Stock Chart
+    </a>
+    <a
+      href="{% url 'compare' %}"
+      class="block px-4 py-2.5 rounded-lg transition-colors {% if request.resolver_match.url_name == 'compare' %}bg-blue-600 text-white font-medium{% else %}text-slate-300 hover:bg-slate-800 hover:text-white{% endif %}"
+    >
+      Compare Stocks
+    </a>
+    <a
+      href="{% url 'signals' %}"
+      class="block px-4 py-2.5 rounded-lg transition-colors {% if request.resolver_match.url_name == 'signals' %}bg-blue-600 text-white font-medium{% else %}text-slate-300 hover:bg-slate-800 hover:text-white{% endif %}"
+    >
+      Signals &amp; Alerts
+    </a>
+    <a
+      href="{% url 'trades' %}"
+      class="block px-4 py-2.5 rounded-lg transition-colors {% if request.resolver_match.url_name == 'trades' %}bg-blue-600 text-white font-medium{% else %}text-slate-300 hover:bg-slate-800 hover:text-white{% endif %}"
+    >
+      Trades &amp; Positions
+    </a>
+    <a
+      href="{% url 'news' %}"
+      class="block px-4 py-2.5 rounded-lg transition-colors {% if request.resolver_match.url_name == 'news' %}bg-blue-600 text-white font-medium{% else %}text-slate-300 hover:bg-slate-800 hover:text-white{% endif %}"
+    >
+      Market News
+    </a>
+    <a
+      href="{% url 'profile' %}"
+      class="block px-4 py-2.5 rounded-lg transition-colors {% if request.resolver_match.url_name == 'profile' %}bg-blue-600 text-white font-medium{% else %}text-slate-300 hover:bg-slate-800 hover:text-white{% endif %}"
+    >
+      Profile &amp; Settings
+    </a>
+
+    {% if request.user.is_authenticated and request.user.followed_companies.all %}
+      <div class="pt-5 mt-4 border-t border-slate-800">
+        <p class="px-4 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          Quick Followed
+        </p>
+        <div class="space-y-1 max-h-48 overflow-y-auto">
+          {% for fc in request.user.followed_companies.all %}
+            <a
+              href="{% url 'dashboard' %}?ticker={{ fc.symbol|urlencode }}"
+              class="flex items-center justify-between px-4 py-1.5 rounded-lg text-xs text-slate-300 hover:bg-slate-800 hover:text-white transition-colors"
+            >
+              <span class="font-semibold">{{ fc.symbol }}</span>
+              <span class="text-[11px] text-slate-400 truncate max-w-28">{{ fc.company_name }}</span>
+            </a>
+          {% endfor %}
+        </div>
+      </div>
+    {% endif %}
+  </nav>
+</aside>
+
+<script>
+  window.toggleSidebar = function (forceOpen) {
+    const sidebar = document.getElementById('sidebar');
+    const backdrop = document.getElementById('sidebarBackdrop');
+    if (!sidebar || !backdrop) return;
+    const isClosed = sidebar.classList.contains('-translate-x-full');
+    const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : isClosed;
+    sidebar.classList.toggle('-translate-x-full', !shouldOpen);
+    backdrop.classList.toggle('hidden', !shouldOpen);
+  };
+</script>
