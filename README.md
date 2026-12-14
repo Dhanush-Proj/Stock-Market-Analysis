@@ -1,7 +1,7 @@
 # Stock Market Management System
 
 ## HOME 
-##showed followed companies and firms
+## showed followed companies and firms
 <img width="1892" height="949" alt="Screenshot From 2026-12-15 01-06-22" src="https://github.com/user-attachments/assets/f3b974fc-f816-48ad-9e14-4a1565f707fa" />
 
 ## Compare Stocks 
